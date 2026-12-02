@@ -8,6 +8,7 @@ import { unzipSync } from "fflate";
 import { CONTRACT_VERSION, CONTROL_ROUTES, ROUTES } from "../src/contract.ts";
 import { readDaemonRecord, startBridgeRuntime } from "../src/daemon.ts";
 import { createMtGateway } from "../src/mt-gateway.ts";
+import type { EditResult } from "../src/desktop-edits.ts";
 import { createPreviewClient } from "../src/preview-client.ts";
 import { runMemoqQa } from "../src/qa-runner.ts";
 import { DEFAULT_MAX_STAGED, createStagingStore, summarizeMissedRequests, type StageTranslationInput } from "../src/staging-store.ts";
@@ -428,6 +429,8 @@ test("runMemoqQa and Review Workbench HTTP API run @langlink/l10n-core/qa with s
     assert.match(html, /cat-statusbar/u);
     assert.match(html, /formatSourceHtml/u);
 
+    assert.match(html, /id="btnApplyDirect"/u);
+    assert.match(html, /id="btnCancelApply"/u);
     const scriptMatch = /<script nonce="[^"]+">([\s\S]*?)<\/script>/u.exec(html);
     assert.ok(scriptMatch && scriptMatch[1], "expected inline script block in workbench HTML");
     assert.doesNotThrow(() => new Function(scriptMatch[1]!), "client script must parse cleanly without syntax errors");
@@ -978,6 +981,80 @@ test("missed Pre-translate retries deduplicate cleanly, surface coverage warning
   } finally {
     await gateway.close();
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("Review direct apply authenticates, validates, counts results and retries only focus blocks", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "memoq-direct-apply-"));
+  const previewClient = createPreviewClient({ dataDir: dir });
+  delete previewClient.applyEdits;
+  const gateway = await createMtGateway({
+    port: 0, previewClient, stagingStore: createStagingStore({ statePath: join(dir, "state.json") }),
+  });
+  t.after(async () => {
+    await gateway.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const headers = { "Sec-Fetch-Site": "same-origin", "X-Review-Token": gateway.reviewToken };
+  const edit = { previewPartId: "p1", expectedSource: "S", expectedTarget: "", replacements: [{ oldText: "", newText: "T" }] };
+  const batch = { documentId: "doc", edits: [edit, { ...edit, previewPartId: "p2" }] };
+  const post = (body: unknown, requestHeaders: Record<string, string> = headers) =>
+    fetch(gateway.baseUrl + "/review/api/apply-edits", {
+      method: "POST", headers: { "Content-Type": "application/json", ...requestHeaders }, body: JSON.stringify(body),
+    });
+  const available = async () => (await (await fetch(gateway.baseUrl + "/review/api/state", { headers })).json()).desktopWriterAvailable;
+  assert.equal(await available(), false);
+  assert.equal((await post(batch, { "Sec-Fetch-Site": "same-origin" })).status, 401);
+  assert.equal((await post(batch, { ...headers, "X-Review-Token": "invalid" })).status, 401);
+  assert.equal((await post(batch, { ...headers, Origin: "https://example.com" })).status, 403);
+  assert.equal((await post(batch, { ...headers, "Sec-Fetch-Site": "cross-site" })).status, 403);
+  for (const invalid of [null, { ...batch, documentId: "" }, { ...batch, edits: [] }]) {
+    const res = await post(invalid);
+    assert.equal(res.status, 400);
+    assert.equal((await res.json()).error.code, "INVALID_EDITS");
+  }
+  const zeros = { applied: 0, already_applied: 0, conflict: 0, blocked: 0, unverified: 0, not_attempted: 0 };
+  const unavailable = await post(batch);
+  assert.equal(unavailable.status, 200);
+  assert.deepEqual(await unavailable.json(), {
+    results: batch.edits.map(({ previewPartId }) => ({ previewPartId, status: "blocked", reason: "desktop_writer_unavailable" })),
+    counts: { ...zeros, blocked: 2 },
+  });
+
+  const focusBlock: EditResult = { previewPartId: "p1", status: "blocked", reason: "focus the memoQ window connected to this Preview pipe" };
+  const skipped: EditResult = { previewPartId: "p2", status: "not_attempted" };
+  const statuses: EditResult["status"][] = ["applied", "already_applied", "conflict", "blocked", "unverified", "not_attempted", "applied"];
+  const mixed = statuses.map((status, i) => ({ previewPartId: String(i), status }));
+  const fullBatch = { ...batch, edits: mixed.map(({ previewPartId }) => ({ ...edit, previewPartId })) };
+  previewClient.applyEdits = async (input, signal) => {
+    assert.deepEqual(input, fullBatch);
+    assert.ok(signal instanceof AbortSignal);
+    return { results: mixed };
+  };
+  assert.equal(await available(), true);
+  const res = await post(fullBatch);
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { results: mixed, counts: {
+    applied: 2, already_applied: 1, conflict: 1, blocked: 1, unverified: 1, not_attempted: 1,
+  } });
+
+  const success: EditResult[] = batch.edits.map(({ previewPartId }) => ({ previewPartId, status: "applied" }));
+  for (const scenario of [
+    { initial: [focusBlock, skipped], wait: 2000, retry: true },
+    { initial: [focusBlock, skipped], wait: -1, retry: false },
+    { initial: [focusBlock, skipped], wait: "2000", retry: false },
+    { initial: [{ ...focusBlock, reason: "wrong_document" }, skipped], wait: 2000, retry: false },
+    { initial: [focusBlock, success[1]!], wait: 2000, retry: false },
+  ]) {
+    let calls = 0;
+    previewClient.applyEdits = async (input) => {
+      assert.deepEqual(input, batch);
+      return { results: ++calls === 1 ? scenario.initial : success };
+    };
+    const result = await post({ ...batch, waitForFocusMs: scenario.wait });
+    assert.equal(result.status, 200);
+    assert.deepEqual((await result.json()).results, scenario.retry ? success : scenario.initial);
+    assert.equal(calls, scenario.retry ? 2 : 1);
   }
 });
 

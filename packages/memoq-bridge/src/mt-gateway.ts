@@ -1,4 +1,6 @@
-import { desktopEditSchema } from "./desktop-edits.ts";
+import { setTimeout as delay } from "node:timers/promises";
+import { desktopEditSchema, type EditResult } from "./desktop-edits.ts";
+
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import {
@@ -52,6 +54,12 @@ import {
 
 const MAX_BODY_BYTES = 10 * 1024 * 1024;
 const MAX_AGGREGATE_JOBS = 128;
+
+function countEdits(results: EditResult[]) {
+  const counts = { applied: 0, already_applied: 0, conflict: 0, blocked: 0, unverified: 0, not_attempted: 0 };
+  for (const result of results) counts[result.status]++;
+  return counts;
+}
 
 export interface LiveTranslatorInput {
   request: MtTranslateRequest;
@@ -1306,6 +1314,7 @@ export async function createMtGateway(options: MtGatewayOptions): Promise<MtGate
 
       sendJson(response, 200, {
         preview: previewStatus,
+        desktopWriterAvailable: Boolean(options.previewClient?.applyEdits),
         selectedDocumentId,
         documents: unified,
         document: activeDocument,
@@ -1391,6 +1400,39 @@ export async function createMtGateway(options: MtGatewayOptions): Promise<MtGate
         ...(typeof body.targetText === "string" ? { targetText: body.targetText } : {}),
       });
       sendJson(response, result.ok ? 200 : 400, result);
+      return;
+    }
+
+    if (method === "POST" && pathname === "/review/api/apply-edits") {
+      const raw = await readJsonBody(request);
+      const parsed = desktopEditSchema.safeParse(raw);
+      if (!parsed.success) throw new BodyError(400, "INVALID_EDITS", parsed.error.message);
+      const wait = (raw as { waitForFocusMs?: unknown }).waitForFocusMs;
+      const waitForFocusMs = typeof wait === "number" && Number.isFinite(wait) ? Math.min(30_000, Math.max(0, wait)) : 0;
+      if (!options.previewClient?.applyEdits) {
+        const results = parsed.data.edits.map(({ previewPartId }) => ({
+          previewPartId, status: "blocked" as const, reason: "desktop_writer_unavailable",
+        }));
+        sendJson(response, 200, { results, counts: countEdits(results) });
+        return;
+      }
+      const controller = new AbortController();
+      response.once("close", () => controller.abort());
+      const { signal } = controller;
+      let result = await options.previewClient.applyEdits(parsed.data, signal);
+      const deadline = Date.now() + waitForFocusMs;
+      while (!signal.aborted && Date.now() < deadline && result.results[0]?.status === "blocked"
+        && /focus the memoQ window/iu.test(result.results[0].reason ?? "")
+        && result.results.every(r => r.status === "blocked" || r.status === "not_attempted")) {
+        try {
+          await delay(Math.min(400, Math.max(0, deadline - Date.now())), undefined, { signal });
+        } catch (error) {
+          if (!signal.aborted) throw error;
+        }
+        if (signal.aborted) break;
+        result = await options.previewClient.applyEdits(parsed.data, signal);
+      }
+      if (!response.destroyed) sendJson(response, 200, { results: result.results, counts: countEdits(result.results) });
       return;
     }
 

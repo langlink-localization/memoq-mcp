@@ -280,6 +280,7 @@ export function renderReviewWorkbenchHtml(options: RenderReviewWorkbenchOptions)
       gap: 8px;
     }
     .banner.ok { background: var(--ok-soft); color: var(--ok); }
+    .banner.info { background: var(--accent-soft); color: var(--accent); }
     .banner.warn { background: var(--warn-soft); color: var(--warn); }
     .banner.err { background: var(--err-soft); color: var(--err); }
     .banner.rev { background: var(--rev-soft); color: var(--rev); }
@@ -739,6 +740,8 @@ export function renderReviewWorkbenchHtml(options: RenderReviewWorkbenchOptions)
       <span id="docIdLine" class="mono" style="color:var(--faint);"></span>
     </div>
     <div class="ribbon-right">
+      <button id="btnApplyDirect" class="primary" type="button" disabled title="通过 UI 自动化将当前文档待写入的译文直接写入 memoQ 编辑器（无需 Pre-translate）">直接写入 memoQ</button>
+      <button id="btnCancelApply" class="err hidden" type="button">取消写入</button>
       <button id="btnApproveAll" class="success" type="button">一键放行全部定稿到 memoQ</button>
       <button id="btnRevokeAll" type="button">撤回全部为草稿</button>
       <button id="btnRunQa" class="primary" type="button">运行 QA 检查</button>
@@ -953,6 +956,8 @@ export function renderReviewWorkbenchHtml(options: RenderReviewWorkbenchOptions)
       activeTab: "review",
       selectedRules: null,
       dirtyTexts: new Map(),
+      applyingDirect: false,
+      applyAbortController: null,
       dirtyComments: new Map(),
       activeRowKey: "",
       lastFilteredKeys: [],
@@ -1024,15 +1029,17 @@ export function renderReviewWorkbenchHtml(options: RenderReviewWorkbenchOptions)
       }
     }
 
-    async function apiRequest(method, path, body) {
+    async function apiRequest(method, path, body, reqOpts) {
       let res;
       try {
         res = await fetch(path, {
           method,
+          ...(reqOpts && reqOpts.signal ? { signal: reqOpts.signal } : {}),
           headers: method === "GET" ? { "X-Review-Token": BOOT.reviewToken } : headers(),
           ...(body === undefined ? {} : { body: JSON.stringify(body) })
         });
       } catch (networkErr) {
+        if (networkErr && networkErr.name === "AbortError") throw networkErr;
         state.bridgeConnected = false;
         renderBridgePill();
         throw networkErr;
@@ -1042,9 +1049,12 @@ export function renderReviewWorkbenchHtml(options: RenderReviewWorkbenchOptions)
         throw new Error("审校授权已失效，请保留当前编辑并从 Agent 对话重新打开 memoq_open_review 链接。");
       }
 
-      const data = await res.json().catch(() => ({}));
+      const data = await res.json().catch((err) => {
+        if (err.name === "AbortError") throw err;
+        return {};
+      });
       if (!res.ok) {
-        throw new Error(data.error || ("HTTP " + res.status));
+        throw new Error(data.error?.message || data.error || ("HTTP " + res.status));
       }
       if (!state.bridgeConnected) {
         state.bridgeConnected = true;
@@ -1057,8 +1067,8 @@ export function renderReviewWorkbenchHtml(options: RenderReviewWorkbenchOptions)
       return apiRequest("GET", path);
     }
 
-    function apiPost(path, body) {
-      return apiRequest("POST", path, body);
+    function apiPost(path, body, reqOpts) {
+      return apiRequest("POST", path, body, reqOpts);
     }
 
     function normComparable(text) {
@@ -1289,6 +1299,11 @@ export function renderReviewWorkbenchHtml(options: RenderReviewWorkbenchOptions)
 
     function renderHeader() {
       const d = state.data || {};
+      const direct = document.getElementById("btnApplyDirect");
+      direct.disabled = !d.desktopWriterAvailable || state.applyingDirect;
+      direct.title = d.desktopWriterAvailable
+        ? "通过 UI 自动化将当前文档待写入的译文直接写入 memoQ 编辑器（无需 Pre-translate）"
+        : "当前未启用桌面 UI 自动化写入器（请通过 memoQ Preview 连接或 Windows 桌面端使用）";
       const doc = d.document || {};
       const prev = d.preview || {};
       const counts = (d.staged && d.staged.counts) || { approved: 0, draft: 0, needsRevision: 0 };
@@ -1626,6 +1641,8 @@ export function renderReviewWorkbenchHtml(options: RenderReviewWorkbenchOptions)
             '<div class="row-mini-btns">' +
               '<button class="sm primary btn-save-edit" data-row="' + esc(row.rowKey) + '" data-id="' + esc(s ? s.id : "") + '" type="button">' + (s ? "保存" : "暂存") + "</button>" +
               approveBtn + copySrcMini + focusBtn +
+              (row.previewPartId && !(state.data && state.data.desktopWriterAvailable === false)
+                ? '<button class="sm btn-apply-row" data-row="' + esc(row.rowKey) + '" data-memoq-target="' + esc(row.memoqTargetText) + '"' + (currentTarget === row.memoqTargetText ? ' hidden' : '') + ' type="button" title="通过 UI 自动化直接写入 memoQ 此句">写入</button>' : "") +
             "</div>" +
           "</div>" +
         "</div>";
@@ -2088,6 +2105,93 @@ export function renderReviewWorkbenchHtml(options: RenderReviewWorkbenchOptions)
       return res.entry || null;
     }
 
+    async function applyRowsDirectly(targetRows) {
+      if (state.applyingDirect) return;
+      const docIds = [state.selectedDocumentId, state.data?.selectedDocumentId, state.data?.document?.documentId];
+      if (docIds.includes("__all__")) {
+        showBanner("warn", "当前处于跨文档视图，请先在左上角下拉框选择单个文档后再执行「直接写入 memoQ」。");
+        return;
+      }
+      const documentId = targetRows[0]?.documentId || docIds.find(Boolean);
+      if (!documentId) {
+        showBanner("err", "无法确定要写入的 memoQ 文档，请先选择文档。");
+        return;
+      }
+
+      // Reserve the run before saving drafts so a second click cannot submit them again.
+      state.applyingDirect = true;
+      const controller = new AbortController();
+      state.applyAbortController = controller;
+      const direct = document.getElementById("btnApplyDirect");
+      const cancel = document.getElementById("btnCancelApply");
+      direct.disabled = true;
+      const edits = [];
+      const counts = { applied: 0, already_applied: 0, conflict: 0, blocked: 0, unverified: 0, not_attempted: 0 };
+      let firstReason = "";
+      let failure = "";
+      let cancelled = false;
+      let submitted = 0;
+      try {
+        for (const row of targetRows) {
+          const saved = row.staged ? row.staged.targetText : row.memoqTargetText;
+          const ta = document.querySelector('[data-row-card="' + CSS.escape(row.rowKey) + '"] .tgt-edit');
+          let desiredTarget = saved;
+          if (state.dirtyTexts.has(row.rowKey) || (ta && ta.value !== ta.defaultValue && ta.value !== saved)) {
+            desiredTarget = state.dirtyTexts.has(row.rowKey) ? state.dirtyTexts.get(row.rowKey) : ta.value;
+            await saveRowDraft(row.rowKey, row.staged ? row.staged.id : "", desiredTarget);
+          }
+          if (row.previewPartId && desiredTarget !== row.memoqTargetText) {
+            edits.push({
+              previewPartId: row.previewPartId,
+              expectedSource: row.previewSourceText !== undefined ? row.previewSourceText : row.sourceText,
+              expectedTarget: row.memoqTargetText,
+              replacements: [{ oldText: row.memoqTargetText, newText: desiredTarget }]
+            });
+          }
+        }
+        if (edits.length) {
+          cancel.classList.remove("hidden");
+          showBanner("warn", "⏳ 请切回 memoQ 窗口，切回后自动开始直接写入 " + edits.length + " 条句段（写入期间请勿操作键鼠，可点「取消写入」中止）…");
+        }
+        for (let i = 0; i < edits.length; i += 20) {
+          controller.signal.throwIfAborted();
+          const chunk = edits.slice(i, i + 20);
+          submitted += chunk.length;
+          const result = await apiPost("/review/api/apply-edits", {
+            documentId, edits: chunk, waitForFocusMs: i === 0 ? 15000 : 0
+          }, { signal: controller.signal });
+          for (const key of Object.keys(counts)) counts[key] += result.counts[key];
+          if (!firstReason) {
+            firstReason = result.results.find(r => r.reason && ["conflict", "blocked", "unverified", "not_attempted"].includes(r.status))?.reason || "";
+          }
+          if (counts.blocked || counts.unverified) break;
+          if (submitted < edits.length) {
+            showBanner("warn", "正在直接写入 memoQ：已完成 " + submitted + " / " + edits.length + " 条（写入期间请勿操作键鼠，可点「取消写入」中止）…");
+          }
+        }
+      } catch (err) {
+        cancelled = controller.signal.aborted || err.name === "AbortError";
+        if (!cancelled) failure = err.message || String(err);
+      } finally {
+        state.applyingDirect = false;
+        state.applyAbortController = null;
+        cancel.classList.add("hidden");
+        direct.disabled = !state.data?.desktopWriterAvailable;
+        await refreshState(true);
+      }
+      if (!edits.length && !failure && !cancelled) {
+        showBanner("info", "当前文档译文已与 memoQ 一致，无需写入。");
+        return;
+      }
+      const unknown = submitted - Object.values(counts).reduce((sum, n) => sum + n, 0);
+      counts.not_attempted += edits.length - submitted;
+      const level = failure ? "err" : (cancelled || counts.conflict || counts.blocked || counts.unverified || counts.not_attempted ? "warn" : "ok");
+      showBanner(level, (failure ? "直接写入失败：" + failure : cancelled ? "已取消直接写入" : "直接写入结束") +
+        "。已写入 " + counts.applied + "，已一致 " + counts.already_applied + "，冲突 " + counts.conflict +
+        "，受阻 " + counts.blocked + "，未验证 " + counts.unverified + "，未尝试 " + counts.not_attempted +
+        (unknown ? "，未收到结果 " + unknown : "") + (firstReason ? "。原因：" + firstReason : "") + "。");
+    }
+
     function readCustomRulesFromForm() {
       const box = document.getElementById("qaCustomRules");
       return Array.from(box.querySelectorAll("fieldset")).map((fs) => ({
@@ -2315,6 +2419,8 @@ export function renderReviewWorkbenchHtml(options: RenderReviewWorkbenchOptions)
     });
 
     document.getElementById("btnRefresh").addEventListener("click", () => void refreshState(false));
+    document.getElementById("btnApplyDirect").addEventListener("click", () => void applyRowsDirectly(mergeRows()));
+    document.getElementById("btnCancelApply").addEventListener("click", () => state.applyAbortController?.abort());
     document.getElementById("btnRunQa").addEventListener("click", () => void runQa());
     document.getElementById("qaSettingsForm").addEventListener("submit", (ev) => {
       ev.preventDefault();
@@ -2486,6 +2592,8 @@ export function renderReviewWorkbenchHtml(options: RenderReviewWorkbenchOptions)
       if (!rowKey) return;
       if (t.classList.contains("tgt-edit")) {
         state.dirtyTexts.set(rowKey, t.value);
+        const apply = t.closest("[data-row-card]")?.querySelector(".btn-apply-row");
+        if (apply) apply.hidden = t.value === apply.dataset.memoqTarget;
         autoSizeTextarea(t);
       }
       if (t.classList.contains("cmt-edit")) {
@@ -2557,6 +2665,12 @@ export function renderReviewWorkbenchHtml(options: RenderReviewWorkbenchOptions)
     });
 
     document.addEventListener("click", async (ev) => {
+      const apply = ev.target.closest(".btn-apply-row");
+      if (apply) {
+        const row = mergeRows().find(r => r.rowKey === apply.dataset.row);
+        if (row) await applyRowsDirectly([row]);
+        return;
+      }
       const btnLoadMore = ev.target.closest("#btnLoadMoreRows");
       if (btnLoadMore) {
         state.renderLimit = (state.renderLimit || 300) + 300;
@@ -2574,6 +2688,7 @@ export function renderReviewWorkbenchHtml(options: RenderReviewWorkbenchOptions)
         const ta = card && card.querySelector(".tgt-edit");
         if (ta) {
           ta.value = row.sourceText;
+          ta.dispatchEvent(new Event("input", { bubbles: true }));
           autoSizeTextarea(ta);
           ta.focus();
         }
@@ -2591,6 +2706,7 @@ export function renderReviewWorkbenchHtml(options: RenderReviewWorkbenchOptions)
         const ta = card && card.querySelector(".tgt-edit");
         if (ta) {
           ta.value = row.memoqTargetText;
+          ta.dispatchEvent(new Event("input", { bubbles: true }));
           autoSizeTextarea(ta);
           ta.focus();
         }
@@ -2716,6 +2832,7 @@ export function renderReviewWorkbenchHtml(options: RenderReviewWorkbenchOptions)
     });
 
     setInterval(() => {
+      if (state.applyingDirect) return;
       const chk = document.getElementById("chkAutoPoll");
       if (!chk || !chk.checked) return;
       if (state.dirtyTexts.size > 0 || state.dirtyComments.size > 0) return;
