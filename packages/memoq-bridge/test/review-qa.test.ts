@@ -12,6 +12,24 @@ import { createPreviewClient } from "../src/preview-client.ts";
 import { runMemoqQa } from "../src/qa-runner.ts";
 import { DEFAULT_MAX_STAGED, createStagingStore, summarizeMissedRequests, type StageTranslationInput } from "../src/staging-store.ts";
 
+test("runMemoqQa highlights changed code digits at raw UTF-16 offsets", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "memoq-qa-numbers-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const stagingStore = createStagingStore({ statePath: join(dir, "state.json") });
+  for (const prefix of ["", "📌 "]) {
+    stagingStore.stageMany([{
+      sourceLanguage: "eng", targetLanguage: "zho-CN",
+      sourceText: prefix + "Click <12/> code C39440", targetText: prefix + "点击 <12/> 代码 C39441",
+    }]);
+  }
+  const { issues } = runMemoqQa({ scope: "staged", stagingStore, enabledRules: ["NUMBER_MISMATCH"] });
+  assert.equal(issues.length, 2);
+  for (const issue of issues) {
+    assert.deepEqual(issue.highlights?.source?.map(({ start, end }) => issue.sourceText.slice(start, end)), ["39440"]);
+    assert.deepEqual(issue.highlights?.target?.map(({ start, end }) => issue.targetText.slice(start, end)), ["39441"]);
+  }
+});
+
 test("legacy staged state hydrates cleanly and multi-round revision/feedback/approval workflow operates safely", async () => {
   const dir = mkdtempSync(join(tmpdir(), "memoq-review-lifecycle-"));
   const statePath = join(dir, "state.json");

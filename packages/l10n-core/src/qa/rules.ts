@@ -256,18 +256,21 @@ const URL_PATTERNS: readonly RegExp[] = [
   /(?:^|[\s("'[，。；：])(\/(?:[\w.-]+\/)+[\w.-]+\.(?:json|yaml|yml|xml|txt|csv|tsv|png|jpe?g|gif|svg|pdf|docx?|xlsx?|pptx?|zip|log|md|html?|js|ts|css|ini|conf|config|exe|dll|sh|bat|py))\b/giu,
 ];
 
-function extractUrls(value: string): string[] {
-  const found: string[] = [];
+function* urlSpans(value: string): Generator<Span> {
   for (const pattern of URL_PATTERNS) {
-    const regex = new RegExp(pattern.source, pattern.flags);
-    for (const match of value.matchAll(regex)) {
-      let text = pattern.source.includes("(?:^|[\\s(") ? (match[1] ?? "") : match[0];
-      text = text.replace(/[),.;:!?'"\]】。，；：]+$/u, "");
-      if (text.length > 0) found.push(text);
+    for (const match of value.matchAll(pattern)) {
+      const raw = match[1] ?? match[0]; // The Unix path pattern consumes a leading separator.
+      const start = match.index + match[0].length - raw.length;
+      const text = raw.replace(/[),.;:!?'"\]】。，；：]+$/u, "");
+      if (text.length > 0) yield { start, end: start + text.length };
     }
   }
+}
+
+function extractUrls(value: string): string[] {
   const unique = new Map<string, string>();
-  for (const item of found) {
+  for (const { start, end } of urlSpans(value)) {
+    const item = value.slice(start, end);
     const key = item.toLocaleLowerCase();
     if (!unique.has(key)) unique.set(key, item);
   }
@@ -462,7 +465,12 @@ function maskSpans(value: string, spans: readonly Span[]): string {
   return chars.join("");
 }
 
-const NUMBER_RE = /(?<![\p{L}\p{N}_])[-+]?\d+(?:[.,]\d+)*(?:[eE][-+]?\d+)?(?![\p{L}\p{N}_])/gu;
+function collectInlineTagSpans(value: string): Span[] {
+  const tags = /<span\b[^>]*\bdata-mqitag=(?:"[^"]*"|'[^']*')[^>]*>[\s\S]*?<\/span>|<\/>|<\/?[A-Za-z0-9_#][A-Za-z0-9_.:-]*\s*\/?>|<[A-Za-z][A-Za-z0-9_.:-]*(?:\s+[A-Za-z_:][A-Za-z0-9_.:-]*(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+)))+\s*\/?>/gu;
+  return Array.from(value.matchAll(tags), (match) => ({ start: match.index, end: match.index + match[0].length }));
+}
+
+const NUMBER_RE = /(?:(?<![\p{L}\p{N}_])[-+])?\d+(?:[.,]\d+)*(?:[eE][-+]?\d+)?/gu;
 
 function normalizeNumber(raw: string): string {
   let value = raw;
@@ -474,8 +482,8 @@ function normalizeNumber(raw: string): string {
     // 1.000.000 — grouping dots only when unambiguous (2+ groups)
     value = value.replaceAll(".", "");
   }
-  if (!/^\d/u.test(value)) return raw.normalize("NFKC");
-  if (/^\d+\.0+$/u.test(value)) value = value.replace(/\.0+$/u, "");
+  if (/^\d+\.\d+$/u.test(value)) value = value.replace(/0+$/u, "").replace(/\.$/u, "");
+  if (value === "0") return value;
   return `${sign}${value}`;
 }
 
@@ -487,7 +495,14 @@ function extractNumbers(value: string): Array<Span & { key: string }> {
   const normalized = normalizeNumericText(value);
   const masked = maskSpans(
     normalized,
-    [...extractDates(normalized).map((token) => token.span), ...collectPlaceholders(normalized)],
+    [
+      ...extractDates(normalized).map((token) => token.span),
+      ...collectPlaceholders(normalized),
+      ...collectInlineTagSpans(value),
+      ...urlSpans(value),
+      ...Array.from(value.matchAll(/\{\d+:[^{}\r\n]+\}|&#(?:\d+|[xX][\da-fA-F]+);/gu),
+        (match) => ({ start: match.index, end: match.index + match[0].length })),
+    ],
   );
   const results: Array<Span & { key: string }> = [];
   for (const match of masked.matchAll(NUMBER_RE)) {
@@ -497,24 +512,23 @@ function extractNumbers(value: string): Array<Span & { key: string }> {
 }
 
 function checkNumbers(context: SegmentContext): void {
-  const sourceNumbers = extractNumbers(context.source).map((token) => token.key);
-  const targetNumbers = extractNumbers(context.target).map((token) => token.key);
-  if (sourceNumbers.length === 0 && targetNumbers.length === 0) return;
-  const delta = multisetDelta(sourceNumbers, targetNumbers);
-  if (delta.missing.length === 0 && delta.extra.length === 0) return;
-  const firstMissing = delta.missing[0];
-  const index = firstMissing === undefined ? -1 : context.target.indexOf(firstMissing);
+  const sourceNumbers = extractNumbers(context.source);
+  const targetNumbers = extractNumbers(context.target);
+  const key = (token: { key: string }) => token.key;
+  const missing = unmatched(sourceNumbers, targetNumbers, key);
+  const extra = unmatched(targetNumbers, sourceNumbers, key);
+  if (missing.length === 0 && extra.length === 0) return;
+  const firstMissing = missing[0];
+  const firstExtra = extra[0];
   draft(context, {
     ruleId: "NUMBER_MISMATCH",
     message:
-      delta.missing.length > 0
-        ? `译文缺少/改动了数字: ${delta.missing.join(", ")}`
-        : `译文多出数字: ${delta.extra.join(", ")}`,
-    evidence: `source numbers: [${sourceNumbers.join(", ")}] target numbers: [${targetNumbers.join(", ")}]`,
-    ...(firstMissing === undefined ? {} : { suggestion: `核对数字: ${firstMissing}` }),
-    ...(index < 0 || firstMissing === undefined
-      ? {}
-      : { targetRange: { start: index, end: index + firstMissing.length } }),
+      missing.length > 0
+        ? `译文缺少/改动了数字: ${missing.map(key).join(", ")}`
+        : `译文多出数字: ${extra.map(key).join(", ")}`,
+    evidence: `source numbers: [${sourceNumbers.map(key).join(", ")}] target numbers: [${targetNumbers.map(key).join(", ")}]`,
+    ...(firstMissing && { suggestion: `核对数字: ${firstMissing.key}`, sourceRange: { start: firstMissing.start, end: firstMissing.end } }),
+    ...(firstExtra && { targetRange: { start: firstExtra.start, end: firstExtra.end } }),
   });
 }
 
