@@ -28,13 +28,13 @@ Requires **Windows**, **Node.js >= 22**, and **memoQ Desktop (10 / 11 / 12)**.
 ### Codex CLI
 
 ```bash
-codex mcp add memoq -- npx -y @langlink/memoq-mcp
+codex mcp add memoq -- npx -y @langlink/memoq-mcp@latest
 ```
 
 ### Claude Code
 
 ```bash
-claude mcp add --scope user --transport stdio memoq -- npx -y @langlink/memoq-mcp
+claude mcp add --scope user --transport stdio memoq -- npx -y @langlink/memoq-mcp@latest
 ```
 
 ### WorkBuddy
@@ -57,7 +57,7 @@ claude mcp add --scope user --transport stdio memoq -- npx -y @langlink/memoq-mc
 The CLI also accepts the exact file path shown by **Configure MCP**.
 
 ```bash
-npx -y @langlink/memoq-mcp config --client workbuddy --config-path "<path shown by WorkBuddy>" --write
+npx -y @langlink/memoq-mcp@latest config --client workbuddy --config-path "<path shown by WorkBuddy>" --write
 ```
 
 Without `--config-path`, it writes only when it can identify the active config file. Otherwise it prints the entry to paste in WorkBuddy. If the list stays empty, check that the displayed file contains `memoq` under `mcpServers`. If the entry shows **Connection closed**, use **Copy log** on that entry and check the first startup error for Node, `npx`, npm download, or MCP initialization. WorkBuddy's diagnostics can check conversation network errors separately.
@@ -67,9 +67,9 @@ Without `--config-path`, it writes only when it can identify the active config f
 Generate or write configuration automatically:
 
 ```bash
-npx -y @langlink/memoq-mcp config --client codex
-npx -y @langlink/memoq-mcp config --client claude
-npx -y @langlink/memoq-mcp config --client all
+npx -y @langlink/memoq-mcp@latest config --client codex
+npx -y @langlink/memoq-mcp@latest config --client claude
+npx -y @langlink/memoq-mcp@latest config --client all
 ```
 
 ## First-Time memoQ Setup (Optional for Preview, Required for Pre-translate)
@@ -123,3 +123,8 @@ pnpm build:memoq-helper
 
 - Security details: [SECURITY.md](./SECURITY.md)
 - License: [MIT](./LICENSE)
+
+
+### Verify an upgrade
+
+Use `npm view @langlink/memoq-mcp dist-tags.latest` to identify the public release. For a reproducible installation, generate the recipe with `config --client codex --pinned <version>`. After restarting the connector, compare the target with the MCP handshake and `memoq_status.connector.mcpVersion`. Record the bridge name, bridge version, comparison and presence of the target tool separately. WorkBuddy acceptance includes enabling the connector and checking the tool in a new local GUI session.
