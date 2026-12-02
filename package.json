@@ -9,7 +9,7 @@
   },
   "scripts": {
     "typecheck": "tsc -p packages/l10n-core/tsconfig.json --noEmit && tsc -p packages/memoq-bridge/tsconfig.json --noEmit && tsc -p packages/memoq-mcp/tsconfig.json --noEmit",
-    "test": "node --test packages/memoq-bridge/test/*.test.ts packages/memoq-mcp/test/*.test.ts",
+    "test": "node --test packages/l10n-core/test/*.test.ts packages/memoq-bridge/test/*.test.ts packages/memoq-mcp/test/*.test.ts",
     "build:memoq-helper": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-memoq-helper.ps1",
     "package:memoq-mcp": "node scripts/package-memoq-mcp.mjs"
   },
