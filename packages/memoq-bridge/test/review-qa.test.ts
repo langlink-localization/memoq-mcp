@@ -1,4 +1,4 @@
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
@@ -979,6 +979,87 @@ test("missed Pre-translate retries deduplicate cleanly, surface coverage warning
     await gateway.close();
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+async function setupDraftMiss(t: TestContext, sourceText = "Segment #1", plainText = sourceText) {
+  const dir = mkdtempSync(join(tmpdir(), "memoq-draft-miss-"));
+  const store = createStagingStore({ statePath: join(dir, "state.json") });
+  const gateway = await createMtGateway({ port: 0, stagingStore: store });
+  t.after(async () => {
+    await gateway.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const documentId = "doc-draft";
+  const languages = { sourceLanguage: "eng", targetLanguage: "ind" };
+  const headers = {
+    "Content-Type": "application/json",
+    "X-Review-Token": gateway.reviewToken,
+    "Sec-Fetch-Site": "same-origin",
+  };
+  async function requestMt() {
+    const response = await fetch(`${gateway.baseUrl}${ROUTES.mtTranslate}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contractVersion: CONTRACT_VERSION,
+        ...languages,
+        requestType: sourceText === plainText ? "Plaintext" : "BothFormattingAndTags",
+        metadata: { documentId },
+        segments: [{ index: 0, text: sourceText, plainText }],
+      }),
+    });
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).success, false);
+  }
+  async function assertMissed(count: number, byReason: Record<string, number>) {
+    const response = await fetch(`${gateway.baseUrl}/review/api/state?documentId=${documentId}`, { headers });
+    assert.equal(response.status, 200);
+    for (const summary of [summarizeMissedRequests(store, { documentId }), (await response.json()).missedMt]) {
+      assert.equal(summary.count, count);
+      assert.deepEqual(summary.byReason, byReason);
+    }
+  }
+  function stageDraft(targetText: string) {
+    const result = store.stageMany([{
+      ...languages, documentId, sourceText, targetText, tagPolicy: "protect", status: "draft",
+    }]);
+    assert.equal(result.entries[0]?.status, "draft");
+    return result.entries[0]!.id;
+  }
+  async function update(id: string, targetText: string, status: "draft" | "approved") {
+    const response = await fetch(`${gateway.baseUrl}/review/api/update`, {
+      method: "POST", headers, body: JSON.stringify({ id, targetText, status, editedBy: "translator" }),
+    });
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).entry.status, status);
+  }
+  await requestMt();
+  await assertMissed(1, { not_staged: 1 });
+  return { requestMt, stageDraft, update, assertMissed };
+}
+
+test("staging a plain draft clears the cold-start not_staged miss", async (t) => {
+  const { stageDraft, assertMissed } = await setupDraftMiss(t);
+  stageDraft("Segmen #1");
+  await assertMissed(0, {});
+});
+
+test("an MT retry on a staged draft reports pending approval until approved", async (t) => {
+  const { requestMt, stageDraft, update, assertMissed } = await setupDraftMiss(t);
+  const id = stageDraft("Segmen #1");
+  await requestMt();
+  await assertMissed(1, { staged_draft_pending_approval: 1 });
+  await update(id, "Segmen #1", "approved");
+  await assertMissed(0, {});
+});
+
+test("a strict draft clears a tagged not_staged miss only after the missing tag is restored", async (t) => {
+  const tag = '<span data-mqitag="0">◿</span>';
+  const { stageDraft, update, assertMissed } = await setupDraftMiss(t, `Open ${tag} now`, "Open now");
+  const id = stageDraft("Buka sekarang");
+  await assertMissed(1, { not_staged: 1 });
+  await update(id, `Buka ${tag} sekarang`, "draft");
+  await assertMissed(0, {});
 });
 
 test("Grok review fixes: tagged second edit updates targetHtml, live fallback clears sibling misses, and norm-matched miss preserves tagged source", async () => {
