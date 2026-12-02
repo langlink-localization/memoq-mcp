@@ -1210,13 +1210,16 @@ export function summarizeMissedRequests(
         continue;
       }
     }
-    const matched = store.peekStaged({
+    const lookupQuery = {
       ...(candidate.documentId ? { documentId: candidate.documentId } : {}),
       sourceLanguage: candidate.sourceLanguage,
       targetLanguage: candidate.targetLanguage,
       text: candidate.text,
       plainText: candidate.plainText,
-    });
+    };
+    const matched =
+      store.peekStaged(lookupQuery)
+      ?? (candidate.reason === "not_staged" ? store.findPendingDraft(lookupQuery) : null);
     if (matched && isStagedTagCompatible(
       {
         requestId: "",
