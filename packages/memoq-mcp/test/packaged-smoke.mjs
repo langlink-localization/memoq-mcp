@@ -43,6 +43,8 @@ try {
     }),
   );
 
+  const expectedVersion = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
+  assert.equal(client.getServerVersion()?.version, expectedVersion);
   const { tools } = await client.listTools();
   const names = tools.map((tool) => tool.name).sort();
   assert.deepEqual(names, EXPECTED_TOOLS);
@@ -64,6 +66,8 @@ try {
   const statusText = statusResult.content?.[0]?.text;
   assert.equal(typeof statusText, "string");
   const statusJson = JSON.parse(statusText);
+  assert.equal(statusJson.connector.mcpVersion, expectedVersion);
+  assert.ok(Object.hasOwn(statusJson.connector, "bridgeVersion"));
   assert.equal(statusJson?.staging?.maxStaged, 100_000);
 
   const docsResult = await client.callTool({ name: "memoq_list_documents", arguments: {} });
