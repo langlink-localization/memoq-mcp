@@ -1,5 +1,7 @@
 packages:
   - packages/*
+minimumReleaseAgeExclude:
+  - '@langlink/l10n-qa-core@0.1.0'
 allowBuilds:
   esbuild: true
 

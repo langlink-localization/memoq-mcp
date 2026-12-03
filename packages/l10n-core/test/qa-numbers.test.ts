@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { runDeterministicChecks } from "../src/qa/rules.ts";
+import { runDeterministicChecks } from "@langlink/l10n-core/qa";
 
 function check(sourceText: string, targetText: string, enabledRules = ["NUMBER_MISMATCH"]) {
   const result = runDeterministicChecks([{
