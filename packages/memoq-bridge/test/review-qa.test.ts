@@ -1492,7 +1492,7 @@ test("Aligned Agent QA UI & feature union: custom rules, highlights, and XLSX/CS
           highlights: { source: [{ start: 5, end: 13 }] },
         },
       ],
-      configuration: { aiqa: false, checks: ["缺少占位符"] },
+      configuration: { checks: ["缺少占位符"] },
     };
 
     const csvRes = await fetch(`${gateway.baseUrl}/review/api/qa/export/csv`, {
@@ -1627,7 +1627,7 @@ test("memoQ Review Workbench, QA APIs, and exported HTML/CSV/XLSX embed explicit
           evidence: "missing: {count}",
         },
       ],
-      configuration: { aiqa: false, checks: ["Tag 与变量"] },
+      configuration: { checks: ["Tag 与变量"] },
     };
 
     const exportedHtml = await fetch(`${gateway.baseUrl}/review/api/qa/export/html`, {

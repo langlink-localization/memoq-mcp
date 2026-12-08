@@ -604,8 +604,8 @@ export function renderReviewWorkbenchHtml(options: RenderReviewWorkbenchOptions)
       padding-bottom: 10px;
       border-bottom: 1px solid var(--border-soft);
     }
-    .qa-aiqa { margin: 12px 0; border-top: 1px solid var(--border); padding-top: 12px; }
-    .qa-aiqa .qa-field { max-width: 560px; }
+    .qa-options { margin: 12px 0; border-top: 1px solid var(--border); padding-top: 12px; }
+    .qa-options .qa-field { max-width: 560px; }
     .qa-filters, .qa-exports, .qa-pager { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
     .qa-filters { margin: 10px 0 12px; }
     .qa-filters .qa-field, .qa-exports .qa-field { flex: 1 1 125px; margin: 0; font-size: 13px; }
@@ -671,9 +671,6 @@ export function renderReviewWorkbenchHtml(options: RenderReviewWorkbenchOptions)
       padding: 0 1px;
       border-radius: 2px;
     }
-    .qa-verdict { font-weight: 700; }
-    .qa-verdict[data-status="AUTO_PASS"] { color: var(--ok); }
-    .qa-verdict[data-status="HUMAN_REVIEW"] { color: var(--err); }
     .finding-list { margin: 0; padding-left: 0; list-style: none; }
     .finding-list li + li { margin-top: 6px; }
     .finding-list + small { margin-top: 4px; }
@@ -877,7 +874,7 @@ export function renderReviewWorkbenchHtml(options: RenderReviewWorkbenchOptions)
               <div id="qaMetricsBar" class="qa-metrics hidden"></div>
               <div id="qaRuleExecDetails"></div>
               <div id="qaResultsBody" class="hidden">
-                <div class="qa-aiqa">
+                <div class="qa-options">
                   <label class="qa-checkbox"><input type="checkbox" id="qaAllSegments" /> 查看全部段落</label>
                   <small class="qa-muted">本工作台提供确定性普通 QA 检查与自定义规则；放行标准由用户自行设定（可通过上方自定义规则、术语表、MQM 分值或与 Agent 约定审核标准），每条记录均可点击「问 Agent」交由你自己的 Agent 复核或润色。</small>
                 </div>

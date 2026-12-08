@@ -80,6 +80,13 @@ try {
   const docsJson = JSON.parse(docsResult.content[0].text);
   assert.equal(Array.isArray(docsJson.documents), true);
 
+  if (entrypoint.endsWith("dist/index.js")) {
+    const bundleText = readFileSync(entrypoint, "utf8");
+    for (const marker of ["aiTypeLabels", "verdictLabels", "AUTO_PASS", "HUMAN_REVIEW", "AIQA_UNAVAILABLE", "AIQA_PENDING"]) {
+      assert.equal(bundleText.includes(marker), false, `Public bundle must not contain internal AIQA taxonomy/verdict marker: ${marker}`);
+    }
+  }
+
   console.log("Installed memoQ MCP package lists all 16 tools and executes memoq_status/memoq_list_documents.");
 } finally {
   await client.close();

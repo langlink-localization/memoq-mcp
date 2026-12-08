@@ -1,7 +1,7 @@
 import type { ReviewRow, ReviewSpan } from "./review-data.ts";
 
 export type ReviewLocation = Pick<ReviewRow, "file" | "segment" | "source" | "target" | "segmentKey">;
-export type ReviewSectionRow = { segment: ReviewLocation; findings: ReviewRow[]; aiqa?: ReviewRow };
+export type ReviewSectionRow = { segment: ReviewLocation; findings: ReviewRow[] };
 export type ReviewRuleSection = { label: string; entries: Map<string, ReviewSectionRow> };
 export type ReviewPresentation = ReturnType<typeof createReviewPresentation>;
 
@@ -33,16 +33,6 @@ export function createReviewPresentation() {
     ["FULLWIDTH_HALFWIDTH", "全角半角标点混用"],
     ["LENGTH_RATIO", "长度比例异常"],
   ]);
-  const aiTypeLabels = new Map([
-    ["ACC", "语义错误"], ["OMI", "漏译"], ["ADD", "多译或虚构"], ["TER", "术语错误"],
-    ["NUM", "数字、日期或单位错误"], ["ENT", "实体错误"], ["CTX", "上下文错误"],
-    ["FLU", "语言质量问题"], ["STY", "违反风格要求"], ["LOC", "本地化问题"],
-    ["TEC", "技术格式错误"], ["UNC", "信息不足"],
-  ]);
-  const verdictLabels = new Map([
-    ["AUTO_PASS", "建议通过"], ["HUMAN_REVIEW", "人工审核"],
-    ["AIQA_UNAVAILABLE", "无法判定"], ["AIQA_PENDING", "尚未完成"],
-  ]);
   const collator = new Intl.Collator(undefined, { numeric: true });
 
   function segmentKey(row: ReviewLocation): string {
@@ -54,33 +44,7 @@ export function createReviewPresentation() {
   }
 
   function ruleLabel(finding: ReviewRow): string {
-    if (finding.category === "AIQA") return "AIQA";
     return finding.category === "自定义" ? finding.rule : ruleName(finding.rule);
-  }
-
-  function aiStatusKey(finding: ReviewRow): string {
-    return verdictLabels.has(finding.rule) ? finding.rule : finding.message;
-  }
-
-  function aiStatus(finding: ReviewRow): string {
-    return verdictLabels.get(aiStatusKey(finding)) ?? finding.message;
-  }
-
-  function aiTypes(finding: ReviewRow): string[] {
-    return finding.rule.split(/,\s*/u).flatMap((code) => {
-      const label = aiTypeLabels.get(code);
-      return label ? [label] : [];
-    });
-  }
-
-  function aiComment(aiqa?: ReviewRow): string {
-    if (!aiqa) return "";
-    const summary = typeof aiqa.aiqaSummary === "string" ? aiqa.aiqaSummary : "";
-    const note = (summary || aiqa.evidence.split(/^确定性QA：/mu, 1)[0] || "")
-      .replace(/\s+/gu, " ").trim();
-    if (!note) return aiqa.evidence ? "请查看完整依据。" : "";
-    const characters = Array.from(note);
-    return characters.length > 100 ? characters.slice(0, 99).join("") + "…" : note;
   }
 
   function textParts(value: string, findings: ReviewRow[], side: "source" | "target"): Array<{ text: string; marked: boolean }> {
@@ -110,13 +74,11 @@ export function createReviewPresentation() {
     return parts;
   }
 
-  function collectSections(matches: ReviewRow[], rows = matches) {
-    const aiqaBySegment = new Map(rows.filter((row) => row.category === "AIQA").map((row) => [segmentKey(row), row]));
+  function collectSections(matches: ReviewRow[]) {
     const rules = new Map<string, ReviewRuleSection>();
     const shown = new Set<string>();
     const included = new Set<ReviewRow>();
     for (const finding of matches) {
-      if (finding.category === "AIQA") continue;
       const ruleKey = JSON.stringify([finding.category, finding.rule]);
       let section = rules.get(ruleKey);
       if (!section) {
@@ -126,10 +88,8 @@ export function createReviewPresentation() {
       const key = segmentKey(finding);
       let entry = section.entries.get(key);
       if (!entry) {
-        const aiqa = aiqaBySegment.get(key);
-        entry = { segment: finding, findings: [], ...(aiqa ? { aiqa } : {}) };
+        entry = { segment: finding, findings: [] };
         section.entries.set(key, entry);
-        if (aiqa) included.add(aiqa);
       }
       entry.findings.push(finding);
       included.add(finding);
@@ -137,18 +97,8 @@ export function createReviewPresentation() {
     }
 
     const sections = new Map([...rules].sort(([, left], [, right]) => collator.compare(left.label, right.label)));
-    const aiqaEntries = new Map<string, ReviewSectionRow>();
-    for (const verdict of matches) {
-      if (verdict.category !== "AIQA") continue;
-      const key = segmentKey(verdict);
-      if (shown.has(key)) continue;
-      aiqaEntries.set(key, { segment: verdict, findings: [], aiqa: verdict });
-      included.add(verdict);
-      shown.add(key);
-    }
-    if (aiqaEntries.size) sections.set("aiqa", { label: "AIQA", entries: aiqaEntries });
     return { sections, shown, filtered: [...included] };
   }
 
-  return { ruleName, ruleLabel, aiStatus, aiStatusKey, aiTypes, aiComment, textParts, collectSections };
+  return { ruleName, ruleLabel, textParts, collectSections };
 }

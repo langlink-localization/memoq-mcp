@@ -85,17 +85,11 @@ export function validateReviewExportReport(bytes: Uint8Array): ReviewReport {
         typeof file.incomplete !== "boolean" || (file.error !== undefined && typeof file.error !== "string"))) {
     throw new Error("导出数据无效。");
   }
-  const optional: Pick<ReviewReport, "configuration" | "aiqa" | "tool"> = {};
+  const optional: Pick<ReviewReport, "configuration" | "tool"> = {};
   if (report.configuration && typeof report.configuration === "object" &&
-      typeof report.configuration.aiqa === "boolean" &&
       Array.isArray(report.configuration.checks) &&
       report.configuration.checks.every((check) => typeof check === "string")) {
-    optional.configuration = { aiqa: report.configuration.aiqa, checks: report.configuration.checks };
-  }
-  if (report.aiqa && typeof report.aiqa === "object" &&
-      ["totalSegments", "completedSegments", "autoPass", "humanReview", "unavailable", "pending"]
-        .every((key) => Number.isSafeInteger((report.aiqa as unknown as Record<string, unknown>)[key]))) {
-    optional.aiqa = report.aiqa;
+    optional.configuration = { checks: report.configuration.checks };
   }
   const tool = sanitizeReviewTool(report.tool);
   if (tool) optional.tool = tool;
@@ -113,7 +107,7 @@ export async function buildReviewExportArtifact(
 ): Promise<{ contentType: string; body: string | Uint8Array }> {
   const toolLabel = formatReviewTool(report.tool);
   if (format === "html") {
-    return { contentType: "text/html; charset=utf-8", body: renderReviewPage(report, "", false, report.tool) };
+    return { contentType: "text/html; charset=utf-8", body: renderReviewPage(report, "", report.tool) };
   }
   const headers = toolLabel ? [...Object.values(REVIEW_COLUMNS), "工具版本"] : Object.values(REVIEW_COLUMNS);
   if (format === "csv") {
@@ -163,7 +157,7 @@ export async function listenQaReview(options: {
       const nonce = randomBytes(16).toString("base64");
       response.setHeader("Content-Security-Policy",
         `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`);
-      reply(response, 200, "text/html; charset=utf-8", renderReviewPage(undefined, nonce, false, tool));
+      reply(response, 200, "text/html; charset=utf-8", renderReviewPage(undefined, nonce, tool));
       return;
     }
     if (request.method !== "POST" || request.headers.origin !== origin) {

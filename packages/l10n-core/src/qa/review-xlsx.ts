@@ -6,7 +6,7 @@ import type { ReviewPresentation } from "./review-presentation.ts";
 export async function writeReviewXlsx(
   Workbook: typeof ExcelJS.Workbook,
   rows: ReviewRow[],
-  { collectSections, aiStatus, aiTypes, aiComment, textParts }: ReviewPresentation,
+  { collectSections, textParts }: ReviewPresentation,
   report?: ReviewReport,
 ): Promise<Uint8Array<ArrayBuffer>> {
   const { sections } = collectSections(rows);
