@@ -18,7 +18,7 @@
 
 - **实时读取与跳转**：读取当前活动句段或分页拉取整篇文档/拼接视图（View），并支持一键定位跳转至 memoQ 编辑器对应句段。
 - **翻译、校对与润色**：每批暂存 1–200 条草稿，支持多轮修订历史、审校批注回流，以及 `<span data-mqitag>` 内联标签自动保护与回填。
-- **普通 QA 与术语检查**：内置 23 条确定性 QA 规则、CSV/TBX 术语表检查、最多 20 条自定义规则（必含 / 禁用 / 长度上限）及 MQM 评分，支持导出 Excel / CSV / HTML 报告。
+- **普通 QA 与术语检查**：内置 24 条确定性 QA 规则、CSV/TBX 术语表检查、最多 20 条自定义规则（必含 / 禁用 / 长度上限）及 MQM 评分，支持导出 Excel / CSV / HTML 报告。
 - **本地双语工作台**：在浏览器中逐句查看、修改译文、查看漏翻提示并一键放行给 memoQ Pre-translate。
 
 ## 安装与配置
@@ -98,7 +98,7 @@ Preview 读取、跳转与普通 QA 无需安装插件即可直接使用。如�
 | `memoq_list_staged` | 只读 | 分页查看（`offset` / `nextOffset`）暂存译文、状态与审校批注。 |
 | `memoq_open_review` | 只读 | 获取本地双语审校与 QA 工作台链接。 |
 | `memoq_approve_staged` | 写入 | 放行已确认译文供 memoQ Pre-translate 拉取，或撤回为草稿。 |
-| `memoq_qa_document` | 只读 | 运行 23 条确定性 QA 规则、自定义规则、术语检查与 MQM 评分。 |
+| `memoq_qa_document` | 只读 | 运行 24 条确定性 QA 规则、自定义规则、术语检查与 MQM 评分。 |
 | `memoq_clear_staged` | 危险 | 永久清空指定文档或全部暂存记录（需传 `confirmed: true`）。 |
 | `memoq_get_confirmed_translations` | 只读 | 读取译员在 memoQ 中确认后回流的译文记录。 |
 | `memoq_get_recent_mt_requests` | 只读 | 查看近期 Pre-translate 未命中记录、带标签句段及 TM 模糊提示。 |

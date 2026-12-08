@@ -1,4 +1,5 @@
 import type { ReviewToolInfo } from "@langlink/l10n-core/qa-review";
+import { MEMOQ_QA_RULE_CATALOG } from "./qa-runner.ts";
 
 export interface RenderReviewWorkbenchOptions {
   nonce: string;
@@ -825,7 +826,7 @@ export function renderReviewWorkbenchHtml(options: RenderReviewWorkbenchOptions)
                 <legend>检查项</legend>
                 <div id="qaRuleGroupsContainer"></div>
                 <details class="qa-details" style="margin-top:8px;">
-                  <summary>精细勾选 23 项规则与预设</summary>
+                  <summary>精细勾选 ${MEMOQ_QA_RULE_CATALOG.length} 项规则与预设</summary>
                   <div style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 6px;">
                     <button id="btnRulesDefault" class="sm" type="button">默认规则</button>
                     <button id="btnRulesAll" class="sm" type="button">全部规则</button>

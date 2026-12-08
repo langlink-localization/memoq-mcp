@@ -26,6 +26,7 @@ export function createReviewPresentation() {
     ["TERM_MISSING", "漏用术语表译名"],
     ["TERMINOLOGY_INCONSISTENT", "术语译法前后不一致"],
     ["SOURCE_TARGET_INCONSISTENT", "同原文不同译文"],
+    ["LEXICAL_INCONSISTENT", "词汇译法不一致"],
     ["SOURCE_LEFTOVER", "残留源语言片段"],
     ["TRAILING_COLON", "句末冒号不一致"],
     ["SENTENCE_END_PUNCT", "句末标点不一致"],

@@ -35,6 +35,7 @@ export const REVIEW_GROUPS = [
   { label: "数字与日期", rules: ["NUMBER_MISMATCH", "DATE_MISMATCH"] },
   { label: "空译与正文缺失", rules: ["EMPTY_TARGET"] },
   { label: "原译相同", rules: ["UNTRANSLATED_COPY"] },
+  { label: "一致性", rules: ["SOURCE_TARGET_INCONSISTENT", "LEXICAL_INCONSISTENT"] },
 ] as const;
 
 export const REVIEW_FILE_BYTES = 12 * 1024 * 1024;

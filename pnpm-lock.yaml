@@ -185,8 +185,8 @@ importers:
   packages/l10n-core:
     dependencies:
       '@langlink/l10n-qa-core':
-        specifier: ^0.1.0
-        version: 0.1.0
+        specifier: ^0.2.0
+        version: 0.2.0
       exceljs:
         specifier: ^4.4.0
         version: 4.4.0
@@ -391,8 +391,8 @@ packages:
     peerDependencies:
       hono: ^4 || ^5.0.0-0
 
-  '@langlink/l10n-qa-core@0.1.0':
-    resolution: {integrity: sha512-tu0t6w1W3GKUX0ZbV7lt939AU5x45++i6g6JIsuPGwY74CxOJVRYozjosEyJvTEti0mTMuJQpHqBarjmb7ZpFw==}
+  '@langlink/l10n-qa-core@0.2.0':
+    resolution: {integrity: sha512-Fpj3WppMLYNdXVQ1Hd34Y6Kw41/9QuOhJN7JIvSCcX1fFBGS7/klXIfvQBfNCWjwUJ4HWd++Sr9UrELoeu89AQ==}
     engines: {node: '>=22.13'}
 
   '@modelcontextprotocol/sdk@1.32.2':
@@ -1588,7 +1588,7 @@ snapshots:
     dependencies:
       hono: 4.13.19
 
-  '@langlink/l10n-qa-core@0.1.0':
+  '@langlink/l10n-qa-core@0.2.0':
     dependencies:
       htmlparser2: 12.0.0
       saxes: 6.0.0
