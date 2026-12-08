@@ -1017,7 +1017,7 @@ export async function resolvePluginDllAsset(
 
   if (options.allowDownload === false) {
     throw new Error(
-      `Plugin DLL ${PLUGIN_DLL_NAME} is not cached locally (expected SHA-256 ${expectedDisplay}). Run memoq_setup to download or provide MEMOQ_PLUGIN_DLL_PATH.`,
+      `Plugin DLL ${PLUGIN_DLL_NAME} is not cached locally (expected SHA-256 ${expectedDisplay}). Run memoq_setup_plan / memoq_setup_apply to download or provide MEMOQ_PLUGIN_DLL_PATH.`,
     );
   }
 

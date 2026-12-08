@@ -148,3 +148,55 @@ test("connectOrLaunchBridgeClient upgrades outdated memoq-mcp daemon but preserv
     rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 });
+
+test("connectOrLaunchBridgeClient surfaces explicit errors when outdated daemon shutdown fails or times out", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "memoq-daemon-upgrade-fail-"));
+  const dataDir = join(root, "mcp-data");
+  const entrypoint = writeFakeNpxEntrypoint(join(root, "pkg", "dist"));
+
+  // Daemon ignores shutdown (onShutdown does not close the runtime)
+  const stubbornRuntime = await startBridgeRuntime({
+    dataDir,
+    preferredPort: 0,
+    startPreview: false,
+    ownerLabel: "memoq-mcp-daemon",
+    version: "0.2.3",
+    onShutdown: () => {
+      // Intentionally refuse to exit to test timeout handling.
+    },
+  });
+
+  try {
+    await assert.rejects(
+      () =>
+        connectOrLaunchBridgeClient(entrypoint, {
+          dataDir,
+          expectedVersion: "0.2.4",
+          port: 0,
+          shutdownTimeoutMs: 120,
+        }),
+      /Failed to shut down outdated memoQ bridge daemon \(version 0\.2\.3, pid \d+, port \d+\) before upgrading to 0\.2\.4: shutdown timed out/u,
+    );
+
+    const originalFetch = globalThis.fetch;
+    t.mock.method(globalThis, "fetch", async (url: string | URL | Request, init?: RequestInit) => {
+      if (String(url).endsWith("/bridge/shutdown")) {
+        return Response.json({ ok: false }, { status: 500 });
+      }
+      return originalFetch(url, init);
+    });
+
+    await assert.rejects(
+      () =>
+        connectOrLaunchBridgeClient(entrypoint, {
+          dataDir,
+          expectedVersion: "0.2.4",
+          port: 0,
+        }),
+      /Failed to shut down outdated memoQ bridge daemon \(version 0\.2\.3, pid \d+, port \d+\) before upgrading to 0\.2\.4/u,
+    );
+  } finally {
+    await stubbornRuntime.close().catch(() => {});
+    rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+});

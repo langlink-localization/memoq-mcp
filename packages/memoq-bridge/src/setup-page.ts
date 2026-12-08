@@ -95,13 +95,18 @@ function escapeHtml(text: string): string {
     .replace(/"/gu, "&quot;");
 }
 
+function serializeJsonForScript(value: unknown): string {
+  return JSON.stringify(value).replace(/[<>&\u2028\u2029]/gu, (char) =>
+    `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`);
+}
+
 function renderSetupHtml(
   nonce: string,
   token: string,
   initialStatus: { integration: IntegrationStatus; gateway: GatewayProbeResult },
   toolLabel: string,
 ): string {
-  const payloadJson = JSON.stringify({ token, initialStatus }).replace(/</gu, "\\u003c");
+  const payloadJson = serializeJsonForScript({ token, initialStatus });
   const generatorMeta = toolLabel ? `\n  <meta name="generator" content="${escapeHtml(toolLabel)}" />` : "";
   const toolBadge = toolLabel
     ? `<span id="setup-tool-version" style="margin-left:8px;font-family:ui-monospace,Consolas,monospace;font-size:12px;">工具版本：${escapeHtml(toolLabel)}</span>`
@@ -213,7 +218,7 @@ function renderSetupHtml(
     let selectedRoot = (currentState.integration.installations[0] && currentState.integration.installations[0].rootDir) || "";
 
     function esc(s) {
-      return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+      return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
     }
 
     function render(state) {
@@ -241,9 +246,9 @@ function renderSetupHtml(
       const cfgClass = integ.clientDevConfig.loadUnsignedPluginsEnabled ? "ok" : "warn";
 
       grid.innerHTML = [
-        '<div class="badge"><div class="badge-title">插件 DLL 状态</div><div class="badge-val ' + dllClass + '">' + dllText + '</div></div>',
-        '<div class="badge"><div class="badge-title">ClientDevConfig.xml</div><div class="badge-val ' + cfgClass + '">' + cfgText + '</div></div>',
-        '<div class="badge"><div class="badge-title">本地 MT 网关 (5271)</div><div class="badge-val ' + gwClass + '">' + gwText + '</div></div>'
+        '<div class="badge"><div class="badge-title">插件 DLL 状态</div><div class="badge-val ' + dllClass + '">' + esc(dllText) + '</div></div>',
+        '<div class="badge"><div class="badge-title">ClientDevConfig.xml</div><div class="badge-val ' + cfgClass + '">' + esc(cfgText) + '</div></div>',
+        '<div class="badge"><div class="badge-title">本地 MT 网关 (5271)</div><div class="badge-val ' + gwClass + '">' + esc(gwText) + '</div></div>'
       ].join("");
 
       const targetsEl = document.getElementById("install-targets");

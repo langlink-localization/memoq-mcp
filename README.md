@@ -76,31 +76,32 @@ npx -y @langlink/memoq-mcp@latest config --client all
 
 Preview reading, segment focus, and QA work immediately with no plugin required. To write staged translations into memoQ via **Pre-translate**:
 
-1. Ask your agent to run `memoq_setup` (starts in read-only `plan` mode to detect your memoQ directory and plugin DLL).
-2. Review the target paths and confirm installation (`action: "install", confirmed: true`). This installs `MemoQ.AI.Hub.Plugin.dll` from [memoq-ai-hub](https://github.com/langlink-localization/memoq-ai-hub) with SHA-256 verification.
+1. Ask your agent to run `memoq_setup_plan` (read-only diagnosis of your memoQ directory, plugin DLL, and planned changes).
+2. Review the target paths and confirm installation (`memoq_setup_apply` with `action: "install", confirmed: true`). This installs `MemoQ.AI.Hub.Plugin.dll` from [memoq-ai-hub](https://github.com/langlink-localization/memoq-ai-hub) with SHA-256 verification.
 3. Restart **memoQ Desktop**.
 4. In memoQ, open **Resource Console → MT settings → Create new** (`My Computer`), enable **memoQ AI Hub**, verify `Gateway Base URL` is `http://127.0.0.1:5271`, and enable **Pre-translation / Match and Patch / Send best fuzzy TM match / Self-learning MT**.
 5. Enable the resource in **Options → Default resources → MT settings** (and **Project home → Settings → MT settings** for existing projects).
 
-## Tools (15)
+## Tools (16)
 
 | Tool | Type | Description |
 | :--- | :--- | :--- |
-| `memoq_status` | Read | Check Preview connection, active document, port `5271` status, DLL status, and staged counts. |
-| `memoq_list_documents` | Read | List open memoQ documents and glued Views cached in Preview. |
+| `memoq_status` | Read | Check Preview connection, document counts, port `5271` status, DLL status, staged counts, and `reviewUrl`/`reviewLink`. |
+| `memoq_list_documents` | Read | Paginated list (`offset` / `nextOffset`) of open memoQ documents and glued Views cached in Preview. |
 | `memoq_get_active_segment` | Read | Read the active segment, neighbor context, focused ranges, and `mappingCertain`. |
 | `memoq_get_document_segments` | Read | Paginated read (`offset` / `nextOffset`) of cached Preview segments with filters. |
 | `memoq_focus_segment` | Write | Jump memoQ editor selection to a specific `previewPartId`. |
 | `memoq_apply_edits` | Write | Apply reviewed text replacements in an open memoQ target. Checks the document, part, old text and observed result. |
-| `memoq_stage_translations` | Write | Stage 1–200 draft translations with inline tag protection. |
-| `memoq_list_staged` | Read | Paginated list (`offset` / `nextOffset`) of staged entries, statuses, and comments. |
-| `memoq_open_review` | Read | Get the local URL for the bilingual Review & QA Workbench. |
-| `memoq_approve_staged` | Write | Release staged translations to memoQ Pre-translate or retract them to `draft`. |
-| `memoq_qa_document` | Read | Run deterministic QA rules, custom rules, glossary checks, and MQM scoring. |
+| `memoq_stage_translations` | Write | Stage 1–200 draft translations with inline tag protection (`confirmed: true` required if `status: "approved"`). |
+| `memoq_list_staged` | Read | Paginated list (`offset` / `nextOffset`) of staged entries, statuses, and bounded revision history. |
+| `memoq_approve_staged` | Write | Release staged translations to memoQ Pre-translate or retract to `draft` (`confirmed: true` and explicit scope or `all: true`). |
+| `memoq_qa_rules` | Read | List all 24 deterministic QA rule IDs, severities, categories, and asset requirements. |
+| `memoq_qa_document` | Read | Run deterministic QA rules, custom rules, glossary checks (confined to `MEMOQ_REVIEW_ROOT`), MQM scoring, and paginated segments. |
 | `memoq_clear_staged` | Destructive | Permanently delete staged entries and revision history (`confirmed: true`). |
 | `memoq_get_confirmed_translations` | Read | Read translator-confirmed segments written back by memoQ `StoreTranslation`. |
 | `memoq_get_recent_mt_requests` | Read | Inspect recent Pre-translate misses, inline-tag segments, and fuzzy TM hints. |
-| `memoq_setup` | Plan / Destructive | Diagnose (`plan`) or install/uninstall (`confirmed: true`) the memoQ MT plugin DLL. |
+| `memoq_setup_plan` | Read | Read-only diagnosis of memoQ installations, DLL candidates, and `plannedChanges` (with optional setup wizard). |
+| `memoq_setup_apply` | Destructive | Install or uninstall the memoQ MT plugin DLL (`confirmed: true`). |
 
 ## Development
 

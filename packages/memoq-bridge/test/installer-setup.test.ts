@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import vm from "node:vm";
 import { zipSync } from "fflate";
 import { PLUGIN_DLL_NAME } from "../src/contract.ts";
 import { probeGatewayPort } from "../src/daemon.ts";
@@ -947,9 +948,9 @@ test("download security blocks disallowed redirects and setup page HTML escapes 
       allowOpenFolder: false,
       probeGateway: async () =>
         ({
-          owner: "free",
+          owner: "langlink-memoq-bridge",
           url: "http://127.0.0.1:5271",
-          mode: "Test</script><img src=x>",
+          mode: "Test</script><img src=x onerror=alert(1)>&\u2028\u2029",
         }) as never,
       detectOptions: {
         platform: "win32",
@@ -976,9 +977,63 @@ test("download security blocks disallowed redirects and setup page HTML escapes 
     assert.match(html, /function esc\(s\)/u);
     assert.match(html, /esc\(item\.rootDir\)/u);
     assert.match(html, /esc\(c\.path\)/u);
-    assert.equal(html.includes("<img src=x>"), false);
-    assert.match(html, /\\u003c\/script>\\u003cimg src=x>/u);
-    assert.equal(html.includes("memoQ & Co"), true);
+    assert.match(html, /esc\(gwText\)/u);
+    assert.equal(html.includes("<img src=x"), false);
+    assert.equal(html.includes("\u2028"), false);
+    assert.equal(html.includes("\u2029"), false);
+    assert.equal(html.match(/<\/script>/giu)?.length, 1);
+    assert.match(
+      html,
+      /Test\\u003c\/script\\u003e\\u003cimg src=x onerror=alert\(1\)\\u003e\\u0026\\u2028\\u2029/u,
+    );
+    assert.equal(html.includes("memoQ \\u0026 Co"), true);
+
+    const scriptMatch = html.match(/<script nonce="[^"]+">([\s\S]*?)<\/script>/u);
+    assert.ok(scriptMatch?.[1], "expected inline setup script");
+    const elements = new Map<string, {
+      innerHTML: string;
+      textContent: string;
+      className: string;
+      value: string;
+      disabled: boolean;
+      querySelectorAll: () => unknown[];
+      addEventListener: () => void;
+    }>();
+    const getEl = (id: string) => {
+      let el = elements.get(id);
+      if (!el) {
+        el = {
+          innerHTML: "",
+          textContent: "",
+          className: "",
+          value: "",
+          disabled: false,
+          querySelectorAll: () => [],
+          addEventListener: () => {},
+        };
+        elements.set(id, el);
+      }
+      return el;
+    };
+    const sandbox: Record<string, unknown> = {
+      document: { getElementById: getEl },
+      encodeURIComponent,
+      fetch: async () => {
+        throw new Error("unexpected fetch");
+      },
+    };
+    vm.runInNewContext(`${scriptMatch[1]}\nglobalThis.__BOOT = BOOT;`, sandbox);
+    const gridHtml = getEl("status-grid").innerHTML;
+    assert.equal(gridHtml.includes("<img src=x"), false, "gw.mode must be escaped in status-grid innerHTML");
+    assert.equal(gridHtml.includes("&lt;img src=x onerror=alert(1)&gt;&amp;"), true);
+    const parsedBoot = sandbox.__BOOT as {
+      initialStatus: {
+        gateway: { mode: string };
+        integration: { installations: Array<{ rootDir: string }> };
+      };
+    };
+    assert.equal(parsedBoot.initialStatus.gateway.mode, "Test</script><img src=x onerror=alert(1)>&\u2028\u2029");
+    assert.equal(parsedBoot.initialStatus.integration.installations[0]?.rootDir, customRoot);
   } finally {
     if (setup) {
       await setup.close();

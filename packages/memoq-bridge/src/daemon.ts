@@ -21,7 +21,14 @@ import {
   type DocumentSegmentsResult,
   type PreviewClient,
 } from "./preview-client.ts";
-import { MAX_MEMOQ_QA_PAGE_SIZE, type MemoqCustomQaRule, type MemoqQaReport, type MemoqQaRuleInfo, type MemoqQaScope } from "./qa-runner.ts";
+import {
+  MAX_MEMOQ_QA_PAGE_SIZE,
+  MAX_MEMOQ_QA_SEGMENT_PAGE_SIZE,
+  type MemoqCustomQaRule,
+  type MemoqQaReport,
+  type MemoqQaRuleInfo,
+  type MemoqQaScope,
+} from "./qa-runner.ts";
 import {
   atomicWriteTextSync,
   createStagingStore,
@@ -253,7 +260,7 @@ export class BridgeHttpClient {
     return this.request<{ ok: boolean }>("POST", CONTROL_ROUTES.previewRefresh, {}, signal);
   }
 
-  focusSegment(
+  async focusSegment(
     params: {
       previewPartId: string;
       documentId?: string;
@@ -263,8 +270,25 @@ export class BridgeHttpClient {
       targetText?: string;
     },
     signal?: AbortSignal,
-  ) {
-    return this.request<{ ok: boolean; error?: string }>("POST", CONTROL_ROUTES.previewFocus, params, signal);
+  ): Promise<{ ok: boolean; error?: string }> {
+    const response = await fetch(`${this.baseUrl}${CONTROL_ROUTES.previewFocus}`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${this.controlToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(params),
+      signal: combineTimeoutSignal(10_000, signal),
+    });
+    const text = await response.text();
+    const parsed = text ? (JSON.parse(text) as { ok?: boolean; error?: string }) : {};
+    if (response.ok || (response.status === 400 && parsed.ok === false && typeof parsed.error === "string")) {
+      return {
+        ok: parsed.ok === true,
+        ...(parsed.error === undefined ? {} : { error: parsed.error }),
+      };
+    }
+    throw new Error(parsed.error ?? `Bridge control request failed (${response.status})`);
   }
 
   applyEdits(batch: DesktopEditBatch, signal?: AbortSignal) {
@@ -272,7 +296,13 @@ export class BridgeHttpClient {
   }
 
   stageTranslations(items: StageTranslationInput[], signal?: AbortSignal) {
-    return this.request<{ stagedCount: number; entries: StagedEntry[]; warnings: string[] }>(
+    return this.request<{
+      stagedCount: number;
+      entries: StagedEntry[];
+      warnings: string[];
+      counts?: StagedCounts;
+      reviewUrl?: string;
+    }>(
       "POST",
       CONTROL_ROUTES.stagingStage,
       { items },
@@ -395,17 +425,63 @@ export class BridgeHttpClient {
     return this.request<{ rules: MemoqQaRuleInfo[] }>("GET", CONTROL_ROUTES.qaCatalog, undefined, signal);
   }
 
-  listPreviewDocuments(signal?: AbortSignal) {
-    return this.request<{
-      documents: Array<
-        CachedPreviewDocumentSummary & {
-          fromPreview?: boolean;
-          stagedCounts?: { approved: number; draft: number; needsRevision: number; total: number };
-        }
-      >;
+  async listPreviewDocuments(
+    options: { offset?: number; limit?: number } = {},
+    signal?: AbortSignal,
+  ) {
+    const offset = Math.max(0, Math.floor(options.offset ?? 0));
+    const limit = Math.max(1, Math.min(200, Math.floor(options.limit ?? 50)));
+    const params = new URLSearchParams();
+    if (options.offset !== undefined) params.set("offset", String(offset));
+    if (options.limit !== undefined) params.set("limit", String(limit));
+    const qs = params.toString();
+    type DocEntry = CachedPreviewDocumentSummary & {
+      fromPreview?: boolean;
+      stagedCounts?: { approved: number; draft: number; needsRevision: number; total: number };
+    };
+    type DocsPage = {
       previewConnected: boolean;
       desktopEditing?: { state: string; reason: string };
-    }>("GET", CONTROL_ROUTES.previewDocuments, undefined, signal);
+      total?: number;
+      offset?: number;
+      limit?: number;
+      nextOffset?: number | null;
+      documents: DocEntry[];
+    };
+    const res = await this.request<DocsPage>(
+      "GET",
+      `${CONTROL_ROUTES.previewDocuments}${qs ? `?${qs}` : ""}`,
+      undefined,
+      signal,
+    );
+    if (
+      typeof res.total === "number"
+      && typeof res.offset === "number"
+      && typeof res.limit === "number"
+      && res.nextOffset !== undefined
+    ) {
+      return {
+        previewConnected: res.previewConnected,
+        ...(res.desktopEditing !== undefined ? { desktopEditing: res.desktopEditing } : {}),
+        total: res.total,
+        offset: res.offset,
+        limit: res.limit,
+        nextOffset: res.nextOffset,
+        documents: res.documents,
+      };
+    }
+    const allDocs = res.documents ?? [];
+    const page = allDocs.slice(offset, offset + limit);
+    const next = offset + page.length;
+    return {
+      previewConnected: res.previewConnected,
+      ...(res.desktopEditing !== undefined ? { desktopEditing: res.desktopEditing } : {}),
+      total: allDocs.length,
+      offset,
+      limit,
+      nextOffset: page.length > 0 && next < allDocs.length ? next : null,
+      documents: page,
+    };
   }
 
   async runQa(
@@ -417,18 +493,21 @@ export class BridgeHttpClient {
       customRules?: MemoqCustomQaRule[];
       glossaryPath?: string;
       projectDir?: string;
+      reviewRoot?: string;
       whitelist?: string[];
       targetLocale?: string;
       maxIssues?: number;
       issueOffset?: number;
       includeSegments?: boolean;
+      segmentOffset?: number;
+      segmentLimit?: number;
     } = {},
     signal?: AbortSignal,
   ) {
-    type LegacyReport = Omit<MemoqQaReport, "issueOffset" | "nextIssueOffset" | "segmentsIncluded">;
+    type LegacyReport = Omit<MemoqQaReport, "issueOffset" | "nextIssueOffset" | "segmentsIncluded" | "segmentOffset" | "nextSegmentOffset">;
     type Result = (MemoqQaReport | LegacyReport) & { reviewUrl: string };
     let report = await this.request<Result>("POST", CONTROL_ROUTES.qaRun, options, signal);
-    if ("issueOffset" in report) return report;
+    if ("issueOffset" in report && "segmentOffset" in report) return report;
 
     // The MCP launcher reuses a running DSH bridge, which may still use the older control API.
     const issueOffset = options.issueOffset ?? 0;
@@ -446,16 +525,32 @@ export class BridgeHttpClient {
         signal,
       );
     }
-    const issues = report.issues.slice(issueOffset, end);
+    const issues = "issueOffset" in report ? report.issues : report.issues.slice(issueOffset, end);
     const next = issueOffset + issues.length;
     const segmentsIncluded = options.includeSegments !== false;
+    const paginateSegments = options.segmentLimit !== undefined || options.segmentOffset !== undefined;
+    const segmentOffset = segmentsIncluded && paginateSegments ? Math.max(0, Math.floor(options.segmentOffset ?? 0)) : 0;
+    const segmentLimit = segmentsIncluded && paginateSegments
+      ? Math.max(1, Math.min(MAX_MEMOQ_QA_SEGMENT_PAGE_SIZE, Math.floor(options.segmentLimit ?? MAX_MEMOQ_QA_SEGMENT_PAGE_SIZE)))
+      : (report.segments?.length ?? 0);
+    const segments = segmentsIncluded
+      ? (paginateSegments ? (report.segments ?? []).slice(segmentOffset, segmentOffset + segmentLimit) : (report.segments ?? []))
+      : [];
+    const nextSegmentOffset =
+      segmentsIncluded && paginateSegments && segments.length > 0 && segmentOffset + segments.length < (report.segments?.length ?? 0)
+        ? segmentOffset + segments.length
+        : null;
     return {
       ...report,
       issues,
-      issueOffset,
-      nextIssueOffset: issues.length > 0 && next < report.summary.totalIssues ? next : null,
+      issueOffset: "issueOffset" in report ? report.issueOffset : issueOffset,
+      nextIssueOffset: "nextIssueOffset" in report
+        ? report.nextIssueOffset
+        : (issues.length > 0 && next < report.summary.totalIssues ? next : null),
       segmentsIncluded,
-      segments: segmentsIncluded ? report.segments : [],
+      segmentOffset,
+      nextSegmentOffset,
+      segments,
     };
   }
 

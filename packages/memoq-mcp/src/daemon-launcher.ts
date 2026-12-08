@@ -225,7 +225,7 @@ async function waitForDaemonShutdown(client: BridgeHttpClient, timeoutMs = 3_000
 
 export async function connectOrLaunchBridgeClient(
   entrypoint: string,
-  options: { dataDir?: string; expectedVersion?: string; port?: number } = {},
+  options: { dataDir?: string; expectedVersion?: string; port?: number; shutdownTimeoutMs?: number } = {},
 ): Promise<BridgeHttpClient> {
   const dataDir = options.dataDir ?? defaultBridgeDataDir();
   const existing = readDaemonRecord(dataDir);
@@ -249,17 +249,24 @@ export async function connectOrLaunchBridgeClient(
       }
 
       let shutdownRequested = false;
+      let shutdownError: string | undefined;
       try {
         const res = await client.shutdown();
         shutdownRequested = res.ok === true;
-      } catch {
+        if (!shutdownRequested) {
+          shutdownError = "daemon rejected shutdown request";
+        }
+      } catch (error) {
         shutdownRequested = false;
+        shutdownError = error instanceof Error ? error.message : String(error);
       }
 
       if (shutdownRequested) {
-        const stopped = await waitForDaemonShutdown(client);
+        const stopped = await waitForDaemonShutdown(client, options.shutdownTimeoutMs);
         if (!stopped) {
-          return client;
+          throw new Error(
+            `Failed to shut down outdated memoQ bridge daemon (version ${existing.version ?? "unknown"}, pid ${existing.pid}, port ${existing.port}) before upgrading to ${options.expectedVersion}: shutdown timed out. Stop the stale process and retry.`,
+          );
         }
         const refreshed = readDaemonRecord(dataDir);
         if (refreshed && refreshed.controlToken !== existing.controlToken) {
@@ -269,17 +276,25 @@ export async function connectOrLaunchBridgeClient(
           );
           try {
             await refreshedClient.getStatus();
-            return refreshedClient;
+            if (!options.expectedVersion || refreshed.version === options.expectedVersion) {
+              return refreshedClient;
+            }
           } catch {
             // Replacement record is not reachable; fall through to launch a fresh daemon.
           }
         }
       } else {
+        let stillAlive = false;
         try {
           await client.getStatus();
-          return client;
+          stillAlive = true;
         } catch {
           // Existing daemon exited anyway; fall through to launch a fresh daemon.
+        }
+        if (stillAlive) {
+          throw new Error(
+            `Failed to shut down outdated memoQ bridge daemon (version ${existing.version ?? "unknown"}, pid ${existing.pid}, port ${existing.port}) before upgrading to ${options.expectedVersion}${shutdownError ? `: ${shutdownError}` : ""}. Stop the stale process and retry.`,
+          );
         }
       }
     }

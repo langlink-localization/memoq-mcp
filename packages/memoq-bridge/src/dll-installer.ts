@@ -25,10 +25,10 @@ const execFileAsync = promisify(execFile);
 const SUPPORTED_VERSIONS = ["12", "11", "10"] as const;
 
 export const MEMOQ_FIRST_TIME_RESOURCE_STEPS: readonly string[] = [
-  "完全关闭并重新启动 memoQ（memoQ 仅在启动时扫描 Addins 目录加载新插件）。",
-  "首次使用需在 memoQ 中新建 MT 资源：打开 Resource Console（资源控制台）→ MT settings → Create new（选择 My Computer，填写名称如 memoQ AI Hub / LangLink）。",
-  "编辑新建的 MT 资源：勾选启用 memoQ AI Hub 并点开设置（Options），确认 Gateway Base URL 为 http://127.0.0.1:5271、已勾选 Enable Gateway、Formatting Mode 保持 BothFormattingAndTags；同时在 MT 资源选项中启用 Pre-translation、Match and Patch、Send best fuzzy TM match 与 Self-learning MT 并保存。",
-  "设为默认并启用到当前项目：在 Options → Default resources → MT settings 中勾选该资源（供新项目默认生效）；对于已经创建的项目，还必须在 Project home → Settings → MT settings 中勾选启用该资源，随后即可在 WorkBuddy 放行译文后通过 memoQ 的 Pre-translate 写入。",
+  "Restart memoQ Desktop so it scans Addins and loads MemoQ.AI.Hub.Plugin.dll.",
+  "Create an MT resource: Resource Console → MT settings → Create new (My Computer).",
+  "Enable memoQ AI Hub and check Options: Gateway Base URL http://127.0.0.1:5271, Enable Gateway, Formatting Mode BothFormattingAndTags, plus Pre-translation / Match and Patch / Send best fuzzy TM match / Self-learning MT.",
+  "Enable the resource in Options → Default resources → MT settings and in existing projects under Project home → Settings → MT settings.",
 ];
 
 export interface MemoQInstallationInfo {

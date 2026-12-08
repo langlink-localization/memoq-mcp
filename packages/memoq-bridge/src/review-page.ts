@@ -1047,7 +1047,7 @@ export function renderReviewWorkbenchHtml(options: RenderReviewWorkbenchOptions)
       }
 
       if (res.status === 401) {
-        throw new Error("审校授权已失效，请保留当前编辑并从 Agent 对话重新打开 memoq_open_review 链接。");
+        throw new Error("审校授权已失效，请保留当前编辑并从 Agent 对话调用 memoq_status 重新获取审校链接。");
       }
 
       const data = await res.json().catch((err) => {

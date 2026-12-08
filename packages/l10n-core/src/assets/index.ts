@@ -6,7 +6,7 @@ export { parseTbx } from "./tbx.ts";
 export type { ParseTbxOptions } from "./tbx.ts";
 export { matchTm } from "./tm-matcher.ts";
 export { matchTerms, evaluateTerms } from "./term-matcher.ts";
-export { createAssetServiceTool } from "./service.ts";
+export { assertSafeAssetBaseUrl, createAssetServiceTool, type AssetToolOptions } from "./service.ts";
 export type {
   TmContext,
   TmEntry,
