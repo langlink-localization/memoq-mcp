@@ -13,6 +13,7 @@ import type { Document, Segment } from "../model.ts";
 import { runDeterministicChecks } from "../qa/rules.ts";
 import type {
   QaCheckOptions,
+  QaConsistencyOptions,
   QaResult,
   QaTermHits,
   QaLocaleOptions,
@@ -29,6 +30,8 @@ export interface CheckDocumentOptions {
   untranslatedCopy?: QaUntranslatedCopyOptions;
   /** Locale-aware refinements for language-variant rules. */
   locale?: QaLocaleOptions;
+  /** Document-level consistency options (SOURCE_TARGET_INCONSISTENT, LEXICAL_INCONSISTENT). */
+  consistency?: QaConsistencyOptions;
 }
 
 export interface CheckDocumentResult {
@@ -74,6 +77,7 @@ export function checkDocument(
     ...(options.enabledRules === undefined ? {} : { enabledRules: options.enabledRules }),
     ...(options.untranslatedCopy === undefined ? {} : { untranslatedCopy: options.untranslatedCopy }),
     ...(options.locale === undefined ? {} : { locale: options.locale }),
+    ...(options.consistency === undefined ? {} : { consistency: options.consistency }),
   };
   const qa = runDeterministicChecks(document.segments, qaOptions);
   return { qa, segmentTermHits };

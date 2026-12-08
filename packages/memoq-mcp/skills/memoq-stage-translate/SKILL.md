@@ -22,7 +22,7 @@ whenToUse: The user asks to translate, pre-translate, or polish segments from me
    - 调用 `memoq_stage_translations` 写入本地暂存池（注明 `documentId`、`previewPartId`、`sourceLanguage`、`targetLanguage`、`stagedBy`）。**默认以 `status: "draft"` 草稿状态暂存**，方便译员在审校工作台多轮检查与修订；若用户明确要求跳过审校直接可用，可传顶层参数 `status: "approved"`。
 4. **审校、QA 体检与多轮修改闭环**：
    - 返回结果里的 `reviewLink`（或调用 `memoq_open_review`）可直接在浏览器打开「双语审校与 QA 工作台」。
-   - 用户要对当前 memoQ 文档、跨多份打开文档（`allDocuments: true`）或暂存草稿做 QA 检查时，调用 `memoq_qa_document`（`scope` 可选 `memoq` / `staged` / `merged`），可结合 `.csv/.tbx` 术语表输出 23 条确定性规则问题与 MQM 评分，并在工作台中一键跳回 memoQ 对应句段。
+   - 用户要对当前 memoQ 文档、跨多份打开文档（`allDocuments: true`）或暂存草稿做 QA 检查时，调用 `memoq_qa_document`（`scope` 可选 `memoq` / `staged` / `merged`），可结合 `.csv/.tbx` 术语表输出 24 条确定性规则问题与 MQM 评分，并在工作台中一键跳回 memoQ 对应句段。
    - 用户在工作台标出修改意见后，调用 `memoq_list_staged({ status: "needs_revision", onlyWithComment: true })` 读取 `reviewComment` 逐条改好后重新调用 `memoq_stage_translations`（自动记录修订版本 `v1→v2...`）。
 5. **处理复杂格式或特殊内联标签句段**：
    - 若某句在 memoQ 中包含无法通过占位符对齐的格式标签（如 `<b>/<i>/<u>`）并被标签守卫记入 `memoq_get_recent_mt_requests`，调用 `memoq_get_recent_mt_requests({ onlyWithTags: true })` 获取 memoQ 发来的完整带标签 `text`（以及 `tmSource`/`tmTarget`），保留全部 `<span data-mqitag="...">` 和格式标签后通过 `sourceHtml` + `targetHtml` 重新暂存。

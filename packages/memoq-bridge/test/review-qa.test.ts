@@ -461,10 +461,21 @@ test("runMemoqQa and Review Workbench HTTP API run @langlink/l10n-core/qa with s
       r.json(),
     )) as {
       previewSegments: Array<{ previewPartId: string }>;
-      qaCatalog: Array<{ ruleId: string }>;
+      qaCatalog: Array<{ ruleId: string; code: string; label: string }>;
+      qaRuleGroups: Array<{ id: string; rules: string[] }>;
     };
     assert.equal(stateJson.previewSegments.length, 2);
-    assert.equal(stateJson.qaCatalog.length, 23);
+    assert.equal(stateJson.qaCatalog.length, 24);
+    assert.ok(
+      stateJson.qaCatalog.some((r) => r.ruleId === "LEXICAL_INCONSISTENT" && r.code === "QA-024"),
+      "qaCatalog should include LEXICAL_INCONSISTENT (QA-024)",
+    );
+    assert.ok(
+      stateJson.qaRuleGroups
+        .find((g) => g.id === "terminology_consistency")
+        ?.rules.includes("LEXICAL_INCONSISTENT"),
+      "terminology_consistency group should include LEXICAL_INCONSISTENT",
+    );
 
     // User fixes p1 right in the workbench (memoQ-only row creates draft entry)
     const updateRes = (await fetch(`${gateway.baseUrl}/review/api/update`, {

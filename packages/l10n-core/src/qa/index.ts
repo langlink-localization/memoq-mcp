@@ -7,6 +7,7 @@ export type {
   QaRuleExecution,
   QaTermHits,
   QaCheckOptions,
+  QaConsistencyOptions,
   QaUntranslatedCopyOptions,
   QaLocaleOptions,
   QaResult,
