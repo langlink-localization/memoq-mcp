@@ -1,5 +1,5 @@
-import { existsSync, readFileSync, statSync } from "node:fs";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { closeSync, constants, existsSync, lstatSync, openSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
   matchTerms,
   parseGlossaryCsv,
@@ -30,6 +30,7 @@ import type { StagedEntry, StagingStore } from "./staging-store.ts";
 export type MemoqQaScope = "memoq" | "staged" | "merged";
 export const DEFAULT_AGENT_QA_PAGE_SIZE = 25;
 export const MAX_MEMOQ_QA_PAGE_SIZE = 2000;
+export const MAX_MEMOQ_QA_SEGMENT_PAGE_SIZE = 500;
 export type MemoqQaRuleCategory = "structural" | "content" | "style";
 
 export interface MemoqQaRuleInfo {
@@ -174,6 +175,9 @@ export interface MemoqQaInput {
   maxIssues?: number;
   issueOffset?: number;
   includeSegments?: boolean;
+  segmentOffset?: number;
+  segmentLimit?: number;
+  reviewRoot?: string;
   previewClient?: PreviewClient;
   stagingStore: StagingStore;
 }
@@ -259,6 +263,8 @@ export interface MemoqQaReport {
   issueOffset: number;
   nextIssueOffset: number | null;
   segmentsIncluded: boolean;
+  segmentOffset: number;
+  nextSegmentOffset: number | null;
   segments: MemoqQaSegmentSnapshot[];
 }
 
@@ -313,12 +319,104 @@ function countEvaluationWords(texts: readonly string[]): number {
   return Math.max(1, words);
 }
 
-function findManifestPath(startDir?: string): string | null {
+export class QaPathError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "QaPathError";
+  }
+}
+
+function isInsideRoot(rootReal: string, targetPath: string): boolean {
+  const diff = relative(rootReal, targetPath);
+  return diff !== ".." && !diff.startsWith(".." + sep) && !isAbsolute(diff);
+}
+
+function readRegularUtf8NoFollow(filePath: string): string {
+  const flags = constants.O_RDONLY | (typeof constants.O_NOFOLLOW === "number" ? constants.O_NOFOLLOW : 0);
+  const fd = openSync(filePath, flags);
+  try {
+    return readFileSync(fd, "utf8");
+  } finally {
+    closeSync(fd);
+  }
+}
+
+export function resolveSafeQaPath(
+  rawPath: string,
+  kind: "glossaryPath" | "projectDir" | "manifestAsset",
+  reviewRoot?: string,
+): string {
+  const trimmed = rawPath.trim();
+  if (!trimmed || trimmed.includes("\0")) {
+    throw new QaPathError(`Invalid ${kind}: path must be non-empty and must not contain NUL bytes.`);
+  }
+  const hasRoot = Boolean(reviewRoot?.trim());
+  const rootResolved = hasRoot ? resolve(reviewRoot!.trim()) : undefined;
+  const rootReal = rootResolved
+    ? (existsSync(rootResolved) ? realpathSync.native(rootResolved) : rootResolved)
+    : undefined;
+  const candidate = rootReal ? resolve(rootReal, trimmed) : resolve(trimmed);
+
+  try {
+    const st = lstatSync(candidate);
+    if (st.isSymbolicLink()) {
+      throw new QaPathError(`Symlinks are not allowed for ${kind}: ${trimmed}`);
+    }
+    const actual = realpathSync.native(candidate);
+    if (rootReal && !isInsideRoot(rootReal, actual)) {
+      throw new QaPathError(`${kind} is outside the allowed review root: ${trimmed}`);
+    }
+    return actual;
+  } catch (error: unknown) {
+    if (error instanceof QaPathError) throw error;
+    if ((error as NodeJS.ErrnoException)?.code !== "ENOENT") {
+      throw error;
+    }
+    if (rootReal && rootResolved) {
+      if (!isInsideRoot(rootReal, candidate) && !isInsideRoot(rootResolved, resolve(rootResolved, trimmed))) {
+        throw new QaPathError(`${kind} is outside the allowed review root: ${trimmed}`);
+      }
+      let cursor = dirname(candidate);
+      while (true) {
+        if (existsSync(cursor)) {
+          if (lstatSync(cursor).isSymbolicLink()) {
+            throw new QaPathError(`Symlinks are not allowed for ${kind}: ${trimmed}`);
+          }
+          const ancReal = realpathSync.native(cursor);
+          if (!isInsideRoot(rootReal, ancReal)) {
+            throw new QaPathError(`${kind} is outside the allowed review root: ${trimmed}`);
+          }
+          break;
+        }
+        const parent = dirname(cursor);
+        if (parent === cursor) break;
+        cursor = parent;
+      }
+    }
+    return candidate;
+  }
+}
+
+function findManifestPath(startDir?: string, boundaryRoot?: string): string | null {
   if (!startDir?.trim()) return null;
+  const rootReal = boundaryRoot?.trim() && existsSync(resolve(boundaryRoot.trim()))
+    ? realpathSync.native(resolve(boundaryRoot.trim()))
+    : undefined;
   let cursor = resolve(startDir.trim());
   for (let depth = 0; depth < 32; depth += 1) {
+    if (rootReal && existsSync(cursor) && !isInsideRoot(rootReal, realpathSync.native(cursor))) {
+      break;
+    }
     const candidate = join(cursor, ".langlink", "manifest.json");
-    if (existsSync(candidate)) return candidate;
+    if (existsSync(candidate)) {
+      if (lstatSync(candidate).isSymbolicLink()) {
+        throw new QaPathError(`Symlinks are not allowed for projectDir manifest: ${candidate}`);
+      }
+      return candidate;
+    }
+    if (rootReal && existsSync(cursor) && realpathSync.native(cursor) === rootReal) {
+      break;
+    }
     const parent = dirname(cursor);
     if (parent === cursor) break;
     cursor = parent;
@@ -337,11 +435,17 @@ function loadGlossaryFromFile(
   } = {},
 ): { entries: GlossaryEntry[]; warnings: string[] } {
   const abs = resolve(filePath);
-  if (!existsSync(abs) || !statSync(abs).isFile()) {
+  if (!existsSync(abs)) {
+    return { entries: [], warnings: [`Glossary file not found: ${abs}`] };
+  }
+  if (lstatSync(abs).isSymbolicLink()) {
+    throw new QaPathError(`Symlinks are not allowed for glossary file: ${abs}`);
+  }
+  if (!statSync(abs).isFile()) {
     return { entries: [], warnings: [`Glossary file not found: ${abs}`] };
   }
   try {
-    const content = readFileSync(abs, "utf8");
+    const content = readRegularUtf8NoFollow(abs);
     if (/\.tbx$/iu.test(abs)) {
       return parseTbx(content, {
         ...(defaults.sourceLang ? { sourceLanguage: defaults.sourceLang } : {}),
@@ -366,6 +470,7 @@ function loadGlossaryFromFile(
 export function loadMemoqGlossary(options: {
   glossaryPath?: string;
   projectDir?: string;
+  reviewRoot?: string;
   sourceLanguage?: string;
   targetLanguage?: string;
 }): { entries: GlossaryEntry[]; sources: string[]; warnings: string[] } {
@@ -374,7 +479,7 @@ export function loadMemoqGlossary(options: {
   const warnings: string[] = [];
 
   if (options.glossaryPath?.trim()) {
-    const abs = resolve(options.glossaryPath.trim());
+    const abs = resolveSafeQaPath(options.glossaryPath.trim(), "glossaryPath", options.reviewRoot);
     const parsed = loadGlossaryFromFile(abs, {
       ...(options.sourceLanguage ? { sourceLang: options.sourceLanguage } : {}),
       ...(options.targetLanguage ? { targetLang: options.targetLanguage } : {}),
@@ -384,17 +489,25 @@ export function loadMemoqGlossary(options: {
     if (parsed.entries.length > 0) sources.push(abs);
   }
 
-  const manifestPath = findManifestPath(options.projectDir);
+  const safeProjectDir = options.projectDir?.trim()
+    ? resolveSafeQaPath(options.projectDir.trim(), "projectDir", options.reviewRoot)
+    : undefined;
+  const manifestPath = findManifestPath(safeProjectDir, options.reviewRoot);
   if (manifestPath) {
     try {
-      const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as RawManifestSpec;
-      const root = dirname(dirname(manifestPath));
+      const manifest = JSON.parse(readRegularUtf8NoFollow(manifestPath)) as RawManifestSpec;
+      const root = realpathSync.native(dirname(dirname(manifestPath)));
       for (const asset of manifest.assets ?? []) {
         if (!asset || asset.enabled === false || typeof asset.path !== "string" || !asset.path.trim()) continue;
         if (String(asset.kind ?? "").toLowerCase() !== "tb") continue;
         const format = String(asset.format ?? "").toLowerCase();
         if (!["tbx", "csv", "tsv", "txt"].includes(format)) continue;
-        const abs = isAbsolute(asset.path.trim()) ? asset.path.trim() : resolve(root, asset.path.trim());
+        const rawAsset = asset.path.trim();
+        const abs = resolveSafeQaPath(
+          isAbsolute(rawAsset) ? rawAsset : resolve(root, rawAsset),
+          "manifestAsset",
+          root,
+        );
         const parsed = loadGlossaryFromFile(abs, {
           sourceLang: asset.sourceLang ?? manifest.sourceLang ?? options.sourceLanguage ?? "",
           targetLang: asset.targetLang ?? manifest.targetLang ?? options.targetLanguage ?? "",
@@ -407,6 +520,7 @@ export function loadMemoqGlossary(options: {
         if (parsed.entries.length > 0) sources.push(abs);
       }
     } catch (error) {
+      if (error instanceof QaPathError) throw error;
       warnings.push(`Failed to read manifest "${manifestPath}": ${error instanceof Error ? error.message : String(error)}`);
     }
   }
@@ -709,6 +823,7 @@ function prepareMemoqQaContext(input: MemoqQaInput) {
   const glossaryLoaded = loadMemoqGlossary({
     ...(input.glossaryPath ? { glossaryPath: input.glossaryPath } : {}),
     ...(input.projectDir ? { projectDir: input.projectDir } : {}),
+    ...(input.reviewRoot ? { reviewRoot: input.reviewRoot } : {}),
     ...(sourceLanguage ? { sourceLanguage } : {}),
     ...(targetLanguage ? { targetLanguage } : {}),
   });
@@ -903,7 +1018,15 @@ export function runMemoqQa(input: MemoqQaInput): MemoqQaReport {
   const mappedIssues = [...mappedDeterministic, ...mappedCustom];
   const next = issueOffset + mappedIssues.length;
   const segmentsIncluded = input.includeSegments !== false;
-  const snapshots: MemoqQaSegmentSnapshot[] = segmentsIncluded ? ctx.rows.map((row) => ({
+  const paginateSegments = input.segmentLimit !== undefined || input.segmentOffset !== undefined;
+  const segmentOffset = segmentsIncluded && paginateSegments ? Math.max(0, Math.floor(input.segmentOffset ?? 0)) : 0;
+  const segmentLimit = segmentsIncluded && paginateSegments
+    ? Math.max(1, Math.min(MAX_MEMOQ_QA_SEGMENT_PAGE_SIZE, Math.floor(input.segmentLimit ?? MAX_MEMOQ_QA_SEGMENT_PAGE_SIZE)))
+    : ctx.rows.length;
+  const pagedRows = segmentsIncluded
+    ? (paginateSegments ? ctx.rows.slice(segmentOffset, segmentOffset + segmentLimit) : ctx.rows)
+    : [];
+  const snapshots: MemoqQaSegmentSnapshot[] = pagedRows.map((row) => ({
     segmentKey: row.rowId,
     segmentIndex: row.segmentIndex,
     segmentNumber: row.segmentIndex + 1,
@@ -917,7 +1040,11 @@ export function runMemoqQa(input: MemoqQaInput): MemoqQaReport {
     ...(row.targetLanguage ? { targetLanguage: row.targetLanguage } : {}),
     sourceText: row.sourceText,
     targetText: row.targetText,
-  })) : [];
+  }));
+  const nextSegmentOffset =
+    segmentsIncluded && paginateSegments && snapshots.length > 0 && segmentOffset + snapshots.length < ctx.rows.length
+      ? segmentOffset + snapshots.length
+      : null;
 
   return {
     available: ctx.rows.length > 0,
@@ -959,6 +1086,8 @@ export function runMemoqQa(input: MemoqQaInput): MemoqQaReport {
     issueOffset,
     nextIssueOffset: next < allScoreIssues.length ? next : null,
     segmentsIncluded,
+    segmentOffset,
+    nextSegmentOffset,
     segments: snapshots,
   };
 }

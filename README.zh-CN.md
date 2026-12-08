@@ -78,31 +78,32 @@ npx -y @langlink/memoq-mcp config --client all
 
 Preview 读取、跳转与普通 QA 无需安装插件即可直接使用。如需通过 **Pre-translate** 将暂存译文写入 memoQ：
 
-1. 让 Agent 调用 `memoq_setup`（默认只读 `plan` 模式，自动定位 memoQ 目录与插件 DLL）。
-2. 确认变更路径后执行安装（`action: "install", confirmed: true`），自动从 [memoq-ai-hub](https://github.com/langlink-localization/memoq-ai-hub) 获取并校验 SHA-256 后安装 `MemoQ.AI.Hub.Plugin.dll`。
+1. 让 Agent 调用 `memoq_setup_plan`（只读诊断 memoQ 目录、插件 DLL 与拟变更计划）。
+2. 确认变更路径后调用 `memoq_setup_apply`（`action: "install", confirmed: true`），自动从 [memoq-ai-hub](https://github.com/langlink-localization/memoq-ai-hub) 获取并校验 SHA-256 后安装 `MemoQ.AI.Hub.Plugin.dll`。
 3. 重启 **memoQ Desktop**。
 4. 在 memoQ 中打开 **Resource Console → MT settings → Create new**（`My Computer`），勾选 **memoQ AI Hub**，确认 `Gateway Base URL` 为 `http://127.0.0.1:5271`，勾选 **Pre-translation / Match and Patch / Send best fuzzy TM match / Self-learning MT**。
 5. 在 **Options → Default resources → MT settings** 及现有项目的 **Project home → Settings → MT settings** 中启用该资源。
 
-## 工具列表（15）
+## 工具列表（16）
 
 | 工具名 | 类型 | 说明 |
 | :--- | :--- | :--- |
-| `memoq_status` | 只读 | 检查 Preview 连接状态、活动文档、5271 端口、插件状态与暂存统计。 |
-| `memoq_list_documents` | 只读 | 列出当前会话中已缓存的所有打开文档与拼接视图（View）。 |
+| `memoq_status` | 只读 | 检查 Preview 连接状态、文档计数、5271 端口、插件状态、暂存统计与审校工作台链接。 |
+| `memoq_list_documents` | 只读 | 分页列出（`offset` / `nextOffset`）当前会话中已缓存的文档与拼接视图（View）。 |
 | `memoq_get_active_segment` | 只读 | 读取当前聚焦句段、前后上下文、选中范围及 `mappingCertain`。 |
 | `memoq_get_document_segments` | 只读 | 分页读取（`offset` / `nextOffset`）缓存句段，支持未译筛选与搜索。 |
 | `memoq_focus_segment` | 写入 | 将 memoQ 编辑器高亮跳转至指定 `previewPartId`。 |
 | `memoq_apply_edits` | 写入 | 在打开的译文中应用已审核的局部修改，核对句段身份、旧值及回读结果。 |
-| `memoq_stage_translations` | 写入 | 批量暂存 1–200 条草稿译文，支持内联标签保护。 |
-| `memoq_list_staged` | 只读 | 分页查看（`offset` / `nextOffset`）暂存译文、状态与审校批注。 |
-| `memoq_open_review` | 只读 | 获取本地双语审校与 QA 工作台链接。 |
-| `memoq_approve_staged` | 写入 | 放行已确认译文供 memoQ Pre-translate 拉取，或撤回为草稿。 |
-| `memoq_qa_document` | 只读 | 运行 24 条确定性 QA 规则、自定义规则、术语检查与 MQM 评分。 |
+| `memoq_stage_translations` | 写入 | 批量暂存 1–200 条草稿译文，支持内联标签保护（直接 `approved` 需传 `confirmed: true`）。 |
+| `memoq_list_staged` | 只读 | 分页查看（`offset` / `nextOffset`）暂存译文、状态与受限修订历史。 |
+| `memoq_approve_staged` | 写入 | 放行已确认译文供 Pre-translate 拉取，或撤回为草稿（需传 `confirmed: true` 与明确范围或 `all: true`）。 |
+| `memoq_qa_rules` | 只读 | 列出 24 条确定性 QA 规则目录（`ruleId`、严重度、分类与资产要求）。 |
+| `memoq_qa_document` | 只读 | 运行 24 条确定性 QA 规则、自定义规则、术语检查（限 `MEMOQ_REVIEW_ROOT` 内无符号链接）、MQM 评分与句段分页。 |
 | `memoq_clear_staged` | 危险 | 永久清空指定文档或全部暂存记录（需传 `confirmed: true`）。 |
 | `memoq_get_confirmed_translations` | 只读 | 读取译员在 memoQ 中确认后回流的译文记录。 |
 | `memoq_get_recent_mt_requests` | 只读 | 查看近期 Pre-translate 未命中记录、带标签句段及 TM 模糊提示。 |
-| `memoq_setup` | 诊断 / 危险 | 诊断（`plan`）或安装/卸载（`confirmed: true`）memoQ MT 插件。 |
+| `memoq_setup_plan` | 只读 | 只读诊断 memoQ 安装、DLL 候选与 `plannedChanges`（可选启动向导）。 |
+| `memoq_setup_apply` | 危险 | 安装或卸载 memoQ MT 插件（需传 `confirmed: true`）。 |
 
 ## 本地开发
 

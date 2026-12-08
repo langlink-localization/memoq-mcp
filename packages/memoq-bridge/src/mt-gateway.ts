@@ -38,6 +38,7 @@ import type { PreviewClient } from "./preview-client.ts";
 import {
   MEMOQ_QA_RULE_CATALOG,
   MEMOQ_QA_RULE_GROUPS,
+  QaPathError,
   collectAllPreviewSegments,
   runMemoqQa,
   validateMemoqCustomRules,
@@ -198,9 +199,9 @@ function renderReviewUnauthorizedHtml(): string {
 <body>
   <main class="card">
     <h1>需要有效的 memoQ 审校工作台授权链接</h1>
-    <p>出于本地安全隔离要求，打开审校工作台需要先通过 <code>memoq_open_review</code> 获取的持久化令牌链接（<code>/review?token=...</code>）。</p>
+    <p>出于本地安全隔离要求，打开审校工作台需要先通过 <code>memoq_status</code> 获取的持久化令牌链接（<code>/review?token=...</code>）。</p>
     <p>在同一浏览器中通过有效链接打开一次后，浏览器会自动保留受限 Cookie 授权；此后刷新页面、使用书签或重启后台服务后再次打开均可继续使用。</p>
-    <p style="color:#64748b;font-size:12px;">Unauthorized: present a valid persisted review token link via <code>memoq_open_review</code>.</p>
+    <p style="color:#64748b;font-size:12px;">Unauthorized: present a valid persisted review token link via <code>memoq_status</code>.</p>
   </main>
 </body>
 </html>`;
@@ -953,30 +954,48 @@ export async function createMtGateway(options: MtGatewayOptions): Promise<MtGate
       throw new BodyError(400, "INVALID_CUSTOM_RULES", error instanceof Error ? error.message : String(error));
     }
 
-    return runMemoqQa({
-      scope,
-      ...(allDocuments ? { allDocuments: true } : {}),
-      ...(!allDocuments && rawDocId ? { documentId: rawDocId } : {}),
-      ...(enabledRules ? { enabledRules } : {}),
-      ...(customRules ? { customRules } : {}),
-      ...(typeof body.glossaryPath === "string" && body.glossaryPath.trim()
-        ? { glossaryPath: body.glossaryPath.trim() }
-        : {}),
-      ...(projectDir?.trim() ? { projectDir: projectDir.trim() } : {}),
-      ...(whitelist ? { whitelist } : {}),
-      ...(typeof body.targetLocale === "string" && body.targetLocale.trim()
-        ? { targetLocale: body.targetLocale.trim() }
-        : {}),
-      ...(typeof body.maxIssues === "number" && Number.isFinite(body.maxIssues)
-        ? { maxIssues: body.maxIssues }
-        : {}),
-      ...(typeof body.issueOffset === "number" && Number.isSafeInteger(body.issueOffset) && body.issueOffset >= 0
-        ? { issueOffset: body.issueOffset }
-        : {}),
-      ...(body.includeSegments === false ? { includeSegments: false } : {}),
-      ...(options.previewClient ? { previewClient: options.previewClient } : {}),
-      stagingStore: options.stagingStore,
-    });
+    const reviewRoot = typeof body.reviewRoot === "string" && body.reviewRoot.trim()
+      ? body.reviewRoot.trim()
+      : process.env.MEMOQ_REVIEW_ROOT?.trim() || undefined;
+
+    try {
+      return runMemoqQa({
+        scope,
+        ...(allDocuments ? { allDocuments: true } : {}),
+        ...(!allDocuments && rawDocId ? { documentId: rawDocId } : {}),
+        ...(enabledRules ? { enabledRules } : {}),
+        ...(customRules ? { customRules } : {}),
+        ...(typeof body.glossaryPath === "string" && body.glossaryPath.trim()
+          ? { glossaryPath: body.glossaryPath.trim() }
+          : {}),
+        ...(projectDir?.trim() ? { projectDir: projectDir.trim() } : {}),
+        ...(reviewRoot ? { reviewRoot } : {}),
+        ...(whitelist ? { whitelist } : {}),
+        ...(typeof body.targetLocale === "string" && body.targetLocale.trim()
+          ? { targetLocale: body.targetLocale.trim() }
+          : {}),
+        ...(typeof body.maxIssues === "number" && Number.isFinite(body.maxIssues)
+          ? { maxIssues: body.maxIssues }
+          : {}),
+        ...(typeof body.issueOffset === "number" && Number.isSafeInteger(body.issueOffset) && body.issueOffset >= 0
+          ? { issueOffset: body.issueOffset }
+          : {}),
+        ...(body.includeSegments === false ? { includeSegments: false } : {}),
+        ...(typeof body.segmentOffset === "number" && Number.isSafeInteger(body.segmentOffset) && body.segmentOffset >= 0
+          ? { segmentOffset: body.segmentOffset }
+          : {}),
+        ...(typeof body.segmentLimit === "number" && Number.isFinite(body.segmentLimit)
+          ? { segmentLimit: body.segmentLimit }
+          : {}),
+        ...(options.previewClient ? { previewClient: options.previewClient } : {}),
+        stagingStore: options.stagingStore,
+      });
+    } catch (error) {
+      if (error instanceof QaPathError) {
+        throw new BodyError(400, "INVALID_QA_PATH", error.message);
+      }
+      throw error;
+    }
   }
 
   function buildUnifiedDocumentsSummary() {
@@ -1487,6 +1506,8 @@ export async function createMtGateway(options: MtGatewayOptions): Promise<MtGate
     if (method === "GET" && pathname === CONTROL_ROUTES.status) {
       const stagedOverview = options.stagingStore.listStaged({ limit: 1 });
       const { unified } = buildUnifiedDocumentsSummary();
+      const previewStatus = options.previewClient?.getStatus() ?? null;
+      const previewCount = unified.filter((doc) => doc.fromPreview).length;
       const coverageSummary = buildCoverageSummary();
       sendJson(response, 200, {
         gateway: {
@@ -1500,8 +1521,14 @@ export async function createMtGateway(options: MtGatewayOptions): Promise<MtGate
         },
         tool: toolInfo,
         reviewUrl: getReviewUrl(),
-        preview: options.previewClient?.getStatus() ?? null,
-        documents: unified,
+        preview: previewStatus,
+        documentCounts: {
+          total: unified.length,
+          previewOpen: previewCount,
+          stagedOnly: unified.length - previewCount,
+          activeDocumentId: previewStatus?.activeDocumentId ?? "",
+          activeDocumentName: previewStatus?.activeDocumentName ?? "",
+        },
         integration: options.getIntegrationStatus?.() ?? null,
         staging: { count: stagedOverview.total, counts: stagedOverview.counts, maxStaged: DEFAULT_MAX_STAGED },
         confirmed: { count: options.stagingStore.listConfirmed({ limit: 200 }).length },
@@ -1529,10 +1556,20 @@ export async function createMtGateway(options: MtGatewayOptions): Promise<MtGate
     const desktopEditing = previewRead ? await options.previewClient?.preparePreview?.() : undefined;
     if (method === "GET" && pathname === CONTROL_ROUTES.previewDocuments) {
       const { unified } = buildUnifiedDocumentsSummary();
+      const rawOffset = Number(url.searchParams.get("offset") ?? "0");
+      const rawLimit = Number(url.searchParams.get("limit") ?? "50");
+      const offset = Number.isFinite(rawOffset) ? Math.max(0, Math.floor(rawOffset)) : 0;
+      const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(200, Math.floor(rawLimit))) : 50;
+      const page = unified.slice(offset, offset + limit);
+      const next = offset + page.length;
       sendJson(response, 200, {
-        documents: unified,
-        desktopEditing,
         previewConnected: Boolean(options.previewClient?.getStatus().connected),
+        desktopEditing,
+        total: unified.length,
+        offset,
+        limit,
+        nextOffset: page.length > 0 && next < unified.length ? next : null,
+        documents: page,
       });
       return;
     }
@@ -1602,7 +1639,7 @@ export async function createMtGateway(options: MtGatewayOptions): Promise<MtGate
 
     if (method === "POST" && pathname === CONTROL_ROUTES.previewFocus) {
       if (!options.previewClient) {
-        sendJson(response, 400, { ok: false, error: "Preview client is not enabled." });
+        sendJson(response, 200, { ok: false, error: "Preview client is not enabled." });
         return;
       }
       const body = (await readJsonBody(request)) as Record<string, unknown>;
@@ -1614,7 +1651,7 @@ export async function createMtGateway(options: MtGatewayOptions): Promise<MtGate
         ...(typeof body.sourceText === "string" ? { sourceText: body.sourceText } : {}),
         ...(typeof body.targetText === "string" ? { targetText: body.targetText } : {}),
       });
-      sendJson(response, result.ok ? 200 : 400, result);
+      sendJson(response, 200, result);
       return;
     }
 
@@ -1622,7 +1659,12 @@ export async function createMtGateway(options: MtGatewayOptions): Promise<MtGate
       const body = (await readJsonBody(request)) as { items?: StageTranslationInput[] };
       const items = Array.isArray(body.items) ? body.items : [];
       const result = options.stagingStore.stageMany(items);
-      sendJson(response, 200, result);
+      const stagedOverview = options.stagingStore.listStaged({ limit: 1 });
+      sendJson(response, 200, {
+        ...result,
+        counts: stagedOverview.counts,
+        reviewUrl: getReviewUrl(),
+      });
       return;
     }
 

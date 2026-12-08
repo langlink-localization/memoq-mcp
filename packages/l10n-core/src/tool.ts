@@ -47,12 +47,15 @@ export function definePlatformJobTool(
 ) {
   return defineSharedTool(name, {
     title: "Start platform QA or suggestion job",
-    annotations: { ...LOCAL_WRITE, idempotentHint: true },
+    annotations: { ...LOCAL_WRITE, idempotentHint: true, openWorldHint: true },
     description: "Start a revision-safe platform QA or suggestion job for selected segments. Reuse the idempotency key and inputs for an identical retry.",
     inputSchema: {
-      documentId: z.string(), type: z.enum(["translate", "polish", "aiqa", "check"]),
-      segmentIds: z.array(z.string()).min(1).max(5000), model: z.string().optional(),
-      instruction: z.string().max(2000).optional(), idempotencyKey: z.string().max(128),
+      documentId: z.string().describe("Platform document ID from cat_documents or cat_create_document."),
+      type: z.enum(["translate", "polish", "aiqa", "check"]).describe("Job type to run on the selected segments."),
+      segmentIds: z.array(z.string()).min(1).max(5000).describe("One or more target segment IDs within the document (1-5000)."),
+      model: z.string().optional().describe("Optional verified model ID from cat_models."),
+      instruction: z.string().max(2000).optional().describe("Optional project instruction or style guidance (up to 2000 chars)."),
+      idempotencyKey: z.string().max(128).describe("Caller-supplied idempotency key; reuse with identical inputs on retry."),
     },
     outputSchema: { jobId: z.string() },
   }, ({ documentId, idempotencyKey, type, segmentIds, model, instruction }, signal) => createJob(

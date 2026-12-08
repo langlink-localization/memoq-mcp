@@ -8,7 +8,6 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import {
   BridgeHttpClient,
   CONTRACT_VERSION,
-  MEMOQ_FIRST_TIME_RESOURCE_STEPS,
   ROUTES,
   startBridgeRuntime,
 } from "@langlink/memoq-bridge";
@@ -162,7 +161,7 @@ test("memoq-mcp exposes its tools and bridges Preview, Staging, Confirmed feedba
       selectedDllCandidate: null,
       willDownloadFromRelease: false,
       downloadUrl: "https://example.com/plugin.zip",
-      firstTimeResourceSteps: [...MEMOQ_FIRST_TIME_RESOURCE_STEPS],
+      firstTimeResourceSteps: ["Restart memoQ Desktop."],
       plannedChanges: {
         sourceDllPath: "D:\\Downloads\\MemoQ.AI.Hub.Plugin.dll",
         sourceKind: "dll",
@@ -254,10 +253,13 @@ test("memoq-mcp exposes its tools and bridges Preview, Staging, Confirmed feedba
     assert.equal(annotations.get("memoq_apply_edits")?.destructiveHint, true);
     assert.equal(annotations.get("memoq_focus_segment")?.readOnlyHint, false);
     assert.equal(annotations.get("memoq_focus_segment")?.idempotentHint, true);
-    assert.equal(annotations.get("memoq_approve_staged")?.idempotentHint, true);
+    assert.equal(annotations.get("memoq_approve_staged")?.idempotentHint, false);
     assert.equal(annotations.get("memoq_clear_staged")?.destructiveHint, true);
-    assert.equal(annotations.get("memoq_setup")?.destructiveHint, true);
-    assert.equal(annotations.get("memoq_setup")?.openWorldHint, true);
+    assert.equal(annotations.get("memoq_qa_rules")?.readOnlyHint, true);
+    assert.equal(annotations.get("memoq_setup_plan")?.readOnlyHint, true);
+    assert.equal(annotations.get("memoq_setup_plan")?.openWorldHint, false);
+    assert.equal(annotations.get("memoq_setup_apply")?.destructiveHint, true);
+    assert.equal(annotations.get("memoq_setup_apply")?.openWorldHint, true);
     const names = listed.tools.map((t) => t.name).sort();
     assert.deepEqual(names, [
       "memoq_apply_edits",
@@ -270,9 +272,10 @@ test("memoq-mcp exposes its tools and bridges Preview, Staging, Confirmed feedba
       "memoq_get_recent_mt_requests",
       "memoq_list_documents",
       "memoq_list_staged",
-      "memoq_open_review",
       "memoq_qa_document",
-      "memoq_setup",
+      "memoq_qa_rules",
+      "memoq_setup_apply",
+      "memoq_setup_plan",
       "memoq_stage_translations",
       "memoq_status",
     ]);
@@ -284,6 +287,12 @@ test("memoq-mcp exposes its tools and bridges Preview, Staging, Confirmed feedba
     assert.equal(connector.bridgeVersion, (status.gateway as { version: string }).version);
     assert.equal(connector.comparison, "shared_bridge");
     assert.equal(typeof status.preview, "object");
+    assert.equal("documents" in status, false);
+    assert.ok(String(status.reviewUrl ?? "").includes("/review?token="));
+    assert.ok(String(status.reviewLink ?? "").includes("/review?token="));
+
+    const qaRules = parseTextTool((await client.callTool({ name: "memoq_qa_rules", arguments: {} })) as never);
+    assert.ok(Array.isArray(qaRules.rules) && qaRules.rules.length > 0);
 
     const docsRes = parseTextTool((await client.callTool({ name: "memoq_list_documents", arguments: {} })) as never);
     assert.equal((docsRes.documents as Array<{ documentId: string }>).length, 1);
@@ -341,13 +350,6 @@ test("memoq-mcp exposes its tools and bridges Preview, Staging, Confirmed feedba
     assert.deepEqual(stagedRaw.structuredContent, stagedRes);
     assert.ok(String(stagedRes.reviewUrl ?? "").includes("/review?token="));
 
-    const openReviewRes = parseTextTool(
-      (await client.callTool({ name: "memoq_open_review", arguments: {} })) as never,
-    );
-    assert.ok(String(openReviewRes.reviewUrl ?? "").includes("/review?token="));
-    assert.equal((openReviewRes.coverage as { pendingDraftCount: number }).pendingDraftCount, 1);
-    assert.match(String(openReviewRes.warning ?? ""), /未放行/u);
-
     const qaRes = parseTextTool(
       (await client.callTool({ name: "memoq_qa_document", arguments: { scope: "merged" } })) as never,
     );
@@ -385,11 +387,11 @@ test("memoq-mcp exposes its tools and bridges Preview, Staging, Confirmed feedba
     const approveRes = parseTextTool(
       (await client.callTool({
         name: "memoq_approve_staged",
-        arguments: { documentId: "doc-mcp-1", status: "approved" },
+        arguments: { documentId: "doc-mcp-1", status: "approved", confirmed: true },
       })) as never,
     );
     assert.equal(approveRes.approvedTotal, 1);
-    assert.equal((approveRes.coverage as { uncoveredPreviewCount: number }).uncoveredPreviewCount, 0);
+    assert.equal(approveRes.scope, "document");
 
     // Simulate memoQ Desktop MT Lookup against the bridge gateway
     const mtResp = await fetch(`${runtime.gateway.baseUrl}${ROUTES.mtTranslate}`, {
@@ -437,7 +439,7 @@ test("memoq-mcp exposes its tools and bridges Preview, Staging, Confirmed feedba
     assert.equal(recentItems[0]?.tmSource, "Click Cancel.");
     assert.equal(recentRes.unresolvedCount, 1);
     assert.equal((recentRes.deduplicatedMissed as Array<unknown>).length, 1);
-    assert.match(String(recentRes.nextStep ?? ""), /未命中 Pre-translate/u);
+    assert.equal("nextStep" in recentRes, false);
 
     // Simulate memoQ StoreTranslation feedback when user confirms a segment
     const storeResp = await fetch(`${runtime.gateway.baseUrl}${ROUTES.mtStoreTranslations}`, {
@@ -480,29 +482,29 @@ test("memoq-mcp exposes its tools and bridges Preview, Staging, Confirmed feedba
     const focusRaw = (await client.callTool({
       name: "memoq_focus_segment",
       arguments: { previewPartId: "doc-mcp-1::p1" },
-    })) as { isError?: boolean; content: Array<{ type: string; text?: string }> };
-    assert.equal(focusRaw.isError, true);
-    assert.match(focusRaw.content[0]?.text ?? "", /not running/i);
+    })) as { isError?: boolean; content: Array<{ type: string; text?: string }>; structuredContent?: { ok: boolean; error?: string } };
+    assert.equal(focusRaw.isError, undefined);
+    assert.equal(focusRaw.structuredContent?.ok, false);
+    assert.match(focusRaw.structuredContent?.error ?? "", /not running/i);
 
-    const setupRes = parseTextTool((await client.callTool({ name: "memoq_setup", arguments: {} })) as never);
-    assert.equal(setupRes.action, "plan");
-    assert.equal(setupRes.url, "http://127.0.0.1:45678/?token=smoke-token");
-    assert.equal(typeof setupRes.integration, "object");
-    assert.equal(typeof setupRes.plan, "object");
+    const setupPlan = parseTextTool((await client.callTool({
+      name: "memoq_setup_plan",
+      arguments: { openWizard: true },
+    })) as never);
+    assert.equal(setupPlan.url, "http://127.0.0.1:45678/?token=smoke-token");
+    assert.equal(typeof setupPlan.integration, "object");
+    assert.equal(typeof setupPlan.plan, "object");
 
-    const unconfirmedInstall = parseTextTool(
-      (await client.callTool({
-        name: "memoq_setup",
-        arguments: { action: "install", memoqRoot: "D:\\memoQ\\memoQ-12" },
-      })) as never,
-    );
-    assert.equal(unconfirmedInstall.installed, false);
-    assert.equal(unconfirmedInstall.confirmationRequired, true);
+    const unconfirmedInstall = await client.callTool({
+      name: "memoq_setup_apply",
+      arguments: { action: "install", memoqRoot: "D:\\memoQ\\memoQ-12" },
+    });
+    assert.equal(unconfirmedInstall.isError, true);
     assert.equal(confirmedInstallCalled, false);
 
     const confirmedInstall = parseTextTool(
       (await client.callTool({
-        name: "memoq_setup",
+        name: "memoq_setup_apply",
         arguments: {
           action: "install",
           confirmed: true,

@@ -18,9 +18,10 @@ const EXPECTED_TOOLS = [
   "memoq_get_recent_mt_requests",
   "memoq_list_documents",
   "memoq_list_staged",
-  "memoq_open_review",
   "memoq_qa_document",
-  "memoq_setup",
+  "memoq_qa_rules",
+  "memoq_setup_apply",
+  "memoq_setup_plan",
   "memoq_stage_translations",
   "memoq_status",
 ];
@@ -55,11 +56,15 @@ try {
   const qa = tools.find((tool) => tool.name === "memoq_qa_document");
   assert.equal(qa?.inputSchema?.properties?.allDocuments?.type, "boolean");
 
-  const setup = tools.find((tool) => tool.name === "memoq_setup");
-  assert.equal(setup?.inputSchema?.properties?.action?.type, "string");
-  assert.equal(setup?.inputSchema?.properties?.confirmed?.type, "boolean");
-  assert.equal(setup?.inputSchema?.properties?.memoqRoot?.type, "string");
-  assert.equal(setup?.inputSchema?.properties?.dllPath?.type, "string");
+  const setupPlan = tools.find((tool) => tool.name === "memoq_setup_plan");
+  assert.equal(setupPlan?.inputSchema?.properties?.openWizard?.type, "boolean");
+  assert.equal(setupPlan?.inputSchema?.properties?.memoqRoot?.type, "string");
+
+  const setupApply = tools.find((tool) => tool.name === "memoq_setup_apply");
+  assert.equal(setupApply?.inputSchema?.properties?.action?.type, "string");
+  assert.equal(setupApply?.inputSchema?.properties?.confirmed?.type, "boolean");
+  assert.equal(setupApply?.inputSchema?.properties?.memoqRoot?.type, "string");
+  assert.equal(setupApply?.inputSchema?.properties?.dllPath?.type, "string");
 
   const statusResult = await client.callTool({ name: "memoq_status", arguments: {} });
   assert.ok(!statusResult.isError, JSON.stringify(statusResult.content));
@@ -75,7 +80,7 @@ try {
   const docsJson = JSON.parse(docsResult.content[0].text);
   assert.equal(Array.isArray(docsJson.documents), true);
 
-  console.log("Installed memoQ MCP package lists all 15 tools and executes memoq_status/memoq_list_documents.");
+  console.log("Installed memoQ MCP package lists all 16 tools and executes memoq_status/memoq_list_documents.");
 } finally {
   await client.close();
   const daemonFile = join(tmpDir, "daemon.json");

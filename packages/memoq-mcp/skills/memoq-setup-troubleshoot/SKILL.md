@@ -6,35 +6,22 @@ whenToUse: The user asks how to connect memoQ, install the memoQ plugin DLL, or 
 
 # memoQ 连接器安装与排错（memoq-setup-troubleshoot）
 
-**禁止给用户粘贴 `powershell -ExecutionPolicy Bypass` 等提权脚本，禁止跳过用户确认直接写入 `Addins` 或 `ClientDevConfig.xml`。**
+## 目标
 
-## 标准处理步骤
+安全诊断 memoQ Desktop Preview 通道、端口 `5271` 占用与 `MemoQ.AI.Hub.Plugin.dll` 安装状态，并在用户明确确认后完成无脚本受控安装或卸载。
 
-1. 先调用 `memoq_status` 获取完整诊断信息：
-   - Preview 状态（`preview.state` / `preview.connected` / `preview.lastError`）
-   - 端口 5271 归属（`port5271Owner`）
-   - DLL 与 `ClientDevConfig.xml` 状态（`integration.status`）
-2. **未安装或需要修复 DLL（Agent 找路径 → 确认 → 复制安装）**：
-   - 若 `integration.canReuseExisting === true`：告知用户本机已有兼容的 `MemoQ.AI.Hub.Plugin.dll`，无需重复安装。若用户是首次使用本工具，仍需按下方第 3 步引导其在 memoQ 中新建并启用 `memoQ AI Hub` MT 资源。
-   - 否则先调用只读预检：`memoq_setup({ action: "plan" })`（若用户提供了本地 `.dll` / `.zip` 路径或自定义 memoQ 目录，一并传入 `dllPath` / `customInstallDir`）。
-   - 工具会自动探测运行中 `MemoQ.exe` 进程路径、Windows 注册表与本机盘符中的 memoQ 安装目录，以及常用目录中的 `MemoQ.AI.Hub.Plugin.dll` / 发布 `.zip` 包；若本机尚无安装包，正式安装时会自动通过 HTTP Range 仅从 GitHub Release 拉取所需 DLL 片段（约 150 KB，无需下载完整 140 MB 安装包；若 Node 直连受阻会自动调用走 Windows 系统代理的 `.NET 4.8` Helper 拉取）并严格校验 SHA-256。
-   - **在对话中把 `plan.plannedChanges` 的精确内容列给用户确认**：
-     1. 源文件路径与种类（复制安装，**保留原文件不删除**；在线拉取时说明仅提取 `MemoQ.AI.Hub.Plugin.dll`）及 SHA-256 校验值；
-     2. 目标路径（`<memoqRoot>\Addins\MemoQ.AI.Hub.Plugin.dll`，自动清除 MOTW）；
-     3. 配置变更（`C:\ProgramData\MemoQ\ClientDevConfig.xml`，如存在先备份 `.bak` 再启用 `LoadUnsignedPlugins`）；
-     4. 若 `requiresElevation: true`，提前说明将触发一次系统原生 UAC 提权弹窗。
-   - **等待用户明确回复确认后**，再调用 `memoq_setup({ action: "install", confirmed: true, memoqRoot, dllPath })` 执行受控 Helper 安装；也可同时附上返回的本地可视化向导链接作为备选兜底。
-3. **首次在 memoQ 中添加并启用 MT 资源（安装后必做）**：
-   - 完全关闭并重新启动 **memoQ**（memoQ 仅在启动时扫描 `Addins` 目录）。
-   - 打开 **Resource Console（资源控制台）→ MT settings → Create new**，选择 **My Computer** 并填写资源名称（如 `memoQ AI Hub` 或 `LangLink`）。
-   - 在引擎列表中勾选 **memoQ AI Hub** 并点开其设置（**Options**），核对：
-     - **Gateway Base URL**：`http://127.0.0.1:5271`
-     - **Enable Gateway**：勾选
-     - **Formatting Mode**：`BothFormattingAndTags`
-     - 同时在资源选项中启用 **Pre-translation**、**Match and Patch**、**Send best fuzzy TM match** 与 **Self-learning MT** 并保存。
-   - 打开 **Options → Default resources → MT settings** 勾选该资源作为默认配置；**若用户已有打开的 memoQ 项目，务必再提醒打开 `Project home → Settings → MT settings` 勾选启用该资源**，否则运行 Pre-translate 时不会调用本地网关。
-4. **端口 5271 被 `memoQ AI Hub` 占用**：
-   - 若 `port5271Owner === "memoq-ai-hub"`：说明用户同时开着 `memoQ AI Hub` 桌面端。Preview 读写和跳转完全不受影响；如需使用本连接器的暂存池/Agent 翻译，请用户在两个方案中二选一：① 暂时关闭 `memoQ AI Hub`；② 在 memoQ 插件 Options 中把网关端口改为 `5272` 并配置环境变量 `MEMOQ_BRIDGE_PORT=5272`。
-5. **Preview 连接不到或无文本**：
-   - 确认 memoQ 已打开项目和具体文档（仅停留在项目仪表盘不会推送 Preview）。
-   - 某些特殊过滤器不提供目标预览；如仅需读源文可正常工作，如需无损编辑复杂标签建议导出 `.mqxliff`。
+## 工具能力（按需组合，无固定调用顺序）
+
+- `memoq_status`：诊断 Preview 状态（`preview.state` / `connected` / `lastError`）、端口 5271 归属（`port5271Owner`）与插件集成状态（`integration.status` / `canReuseExisting`）。
+- `memoq_setup_plan`：只读探测 memoQ 安装目录、`MemoQ.AI.Hub.Plugin.dll` / `.zip` 候选、`ClientDevConfig.xml` 变更计划与端口 5271 状态；仅在需要浏览器界面时传 `openWizard: true`。
+- `memoq_setup_apply`：执行 `install` 或 `uninstall`；未本地提供安装包时，安装阶段仅通过 HTTP Range 拉取约 150 KB 的 DLL 片段（含 `.NET 4.8` 系统代理回退）并校验 SHA-256。
+
+## 硬性边界
+
+- **禁止 PowerShell 脚本**：严禁向用户输出 `powershell -ExecutionPolicy Bypass` 等提权命令或让用户在终端执行未签名脚本。
+- **Preview 免安装**：仅使用 Preview 读/跳转（`memoq_get_active_segment`、`memoq_get_document_segments`、`memoq_focus_segment`）时无需安装 DLL 或提权。
+- **复用已安装 DLL**：若 `integration.canReuseExisting === true`，直接复用本机已有兼容 DLL，无需重复安装。
+- **先计划、后确认、再写入（confirm-before-copy）**：禁止跳过用户确认直接修改 `Addins` 或 `ClientDevConfig.xml`。必须先调用 `memoq_setup_plan`，向用户列出 `plan.plannedChanges`（源文件与 SHA-256——复制保留原文件、目标 `<memoqRoot>\Addins\MemoQ.AI.Hub.Plugin.dll` 并清除 MOTW、`ClientDevConfig.xml` `.bak` 备份与 `LoadUnsignedPlugins` 合并、是否触发 `requiresElevation` UAC），仅在用户明确回复确认后调用 `memoq_setup_apply` 并传 `confirmed: true`。
+- **端口 5271 共存**：若 `port5271Owner === "memoq-ai-hub"`，Preview 不受影响；如需启用暂存/本地网关，让用户在「暂时关闭 `memoQ AI Hub`」或「在插件 Options 与 `MEMOQ_BRIDGE_PORT` 改用 `5272`」之间二选一。
+- **首次 memoQ MT 资源配置**：DLL 安装后需**重启 memoQ Desktop**（仅启动时扫描 `Addins`）；可参考工具返回的 `firstTimeResourceSteps` / `nextSteps` 在 **Resource Console → MT settings → Create new**（`My Computer` → **memoQ AI Hub**，`http://127.0.0.1:5271`，`Enable Gateway`，`BothFormattingAndTags`）并在 **Options → Default resources** 与 **Project home → Settings → MT settings** 中启用。
+- **Preview 无文本排查**：memoQ 仅在打开具体文档时推送 Preview（停留在项目仪表盘不会推送）；无目标预览的过滤器仍可正常读取原文。
