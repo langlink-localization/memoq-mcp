@@ -61,7 +61,6 @@ export const REVIEW_COLUMNS = {
 export type ReviewSpan = { start: number; end: number };
 export type ReviewRow = Record<keyof typeof REVIEW_COLUMNS, string> & {
   segmentKey?: string;
-  aiqaSummary?: string;
   highlights?: { source?: ReviewSpan[]; target?: ReviewSpan[] };
 };
 
@@ -71,16 +70,8 @@ export interface ReviewReport {
   rows: ReviewRow[];
   files: Array<{ name: string; segments: number; incomplete: boolean; error?: string }>;
   segments?: ReviewSegment[];
-  configuration?: { checks: string[]; aiqa: boolean };
+  configuration?: { checks: string[] };
   tool?: ReviewToolInfo;
-  aiqa?: {
-    totalSegments: number;
-    completedSegments: number;
-    autoPass: number;
-    humanReview: number;
-    unavailable: number;
-    pending: number;
-  };
 }
 
 export interface ReviewDocument {

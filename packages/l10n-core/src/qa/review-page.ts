@@ -65,31 +65,21 @@ const styles = `
   table { width: 100%; min-width: 800px; border-collapse: collapse; table-layout: fixed; text-align: left; font-size: 13px; }
   th, td { padding: 9px 10px; border-bottom: 1px solid var(--border); vertical-align: top; overflow-wrap: anywhere; white-space: pre-wrap; }
   th { position: sticky; top: 0; background: #edf2f8; }
-  th:nth-child(1) { width: 11%; }
-  th:nth-child(2), th:nth-child(3) { width: 19%; }
-  th:nth-child(4) { width: 17%; }
-  th:nth-child(5) { width: 13%; }
-  th:nth-child(6) { width: 21%; }
+  th:nth-child(1) { width: 12%; }
+  th:nth-child(2), th:nth-child(3) { width: 25%; }
+  th:nth-child(4) { width: 38%; }
   .segment-id { font-weight: 700; }
   .segment-file { font-weight: 400; margin-top: 3px; }
   .segment-select { display: flex; align-items: center; gap: 4px; }
   .segment-select input { margin: 0; }
   .qa-mark { background: #ffebec; color: #a22628; font-weight: 700; text-decoration: underline; }
-  .qa-verdict { font-weight: 700; }
-  .qa-verdict[data-status="AUTO_PASS"] { color: #16634a; }
-  .qa-verdict[data-status="HUMAN_REVIEW"] { color: #a22628; }
   .finding-list { margin: 0; padding-left: 0; list-style: none; }
   .finding-list li + li { margin-top: 6px; }
   tr:last-child td { border-bottom: 0; }
   td small { display: block; }
   td details { margin-top: 5px; }
-  .ai-comment-summary { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
-  .ai-comment-evidence summary { color: var(--blue); font-size: 12px; }
-  .ai-comment-evidence p { max-height: 16em; overflow: auto; margin-top: 4px; }
   .finding-list + small { margin-top: 4px; }
-  .aiqa { margin: 12px 0; border-top: 1px solid var(--border); padding-top: 12px; }
-  .aiqa .run { margin: 8px 0; align-items: center; }
-  .aiqa .field { max-width: 560px; }
+  .qa-options { margin: 12px 0; border-top: 1px solid var(--border); padding-top: 12px; }
   .ask-agent button { margin-top: 5px; }
   .pager { justify-content: space-between; align-items: center; padding: 8px 12px; border-top: 1px solid var(--border); }
   [hidden] { display: none !important; }
@@ -98,7 +88,7 @@ const styles = `
 
 // Serialized into both the local page and the standalone HTML export.
 function reviewClient(presentation: ReviewPresentation, writeXlsx: typeof writeReviewXlsx): void {
-  const { ruleLabel, aiStatus, aiStatusKey, aiTypes, aiComment, textParts, collectSections } = presentation;
+  const { ruleLabel, textParts, collectSections } = presentation;
   const get = <T extends HTMLElement>(id: string) => document.getElementById(id)! as T;
   const form = document.getElementById("settings") as HTMLFormElement | null;
   const results = get("results");
@@ -113,19 +103,13 @@ function reviewClient(presentation: ReviewPresentation, writeXlsx: typeof writeR
   const status = get("status");
   const error = get("error");
   const allSegments = document.getElementById("all-segments") as HTMLInputElement | null;
-  const aiqaRun = document.getElementById("aiqa-run") as HTMLButtonElement | null;
-  const aiqaLimit = Number(aiqaRun?.dataset.limit ?? 0);
-  const selected = new Set<string>();
-  const aiqaRows = new Map<string, ReviewRow>();
   const severityLabel: Record<string, string> = { critical: "严重", major: "主要", minor: "轻微", neutral: "待核查" };
   const severityRank: Record<string, number> = { critical: 0, major: 1, minor: 2, neutral: 3 };
   const collator = new Intl.Collator(undefined, { numeric: true });
   let report: ReviewReport = { rows: [], files: [] };
   let filtered: ReviewRow[] = [];
   type Segment = ReviewSectionRow["segment"];
-  let lastScan: FormData | undefined;
   let lastChecks: string[] = [];
-  let aiqaRunning = false;
   const collapsed = new Set<string>();
   const pageSize = 50;
 
@@ -158,16 +142,6 @@ function reviewClient(presentation: ReviewPresentation, writeXlsx: typeof writeR
         mark.textContent = text;
         td.append(mark);
       }
-    }
-  }
-
-  function updateSelection(): void {
-    if (!aiqaRun) return;
-    aiqaRun.disabled = aiqaRunning || selected.size === 0;
-    get("aiqa-selection").textContent = `已选 ${selected.size} / ${aiqaLimit} 段`;
-    for (const checkbox of ruleSections.querySelectorAll<HTMLInputElement>("input[data-segment]")) {
-      checkbox.checked = selected.has(checkbox.dataset.segment!);
-      checkbox.disabled = aiqaRunning || (selected.size >= aiqaLimit && !checkbox.checked);
     }
   }
 
@@ -217,24 +191,11 @@ function reviewClient(presentation: ReviewPresentation, writeXlsx: typeof writeR
     return details;
   }
 
-  function renderRow({ segment: issue, findings, aiqa }: ReviewSectionRow): HTMLTableRowElement {
+  function renderRow({ segment: issue, findings }: ReviewSectionRow): HTMLTableRowElement {
     const row = document.createElement("tr");
     const location = cell(row, "");
     const number = document.createElement("div");
-    number.className = "segment-id segment-select";
-    if (issue.segmentKey && aiqaRun) {
-      const key = issue.segmentKey;
-      const checkbox = document.createElement("input");
-      checkbox.type = "checkbox";
-      checkbox.dataset.segment = key;
-      checkbox.setAttribute("aria-label", `选择 ${issue.file} 段 ${issue.segment}`);
-      checkbox.addEventListener("change", () => {
-        if (checkbox.checked) selected.add(key);
-        else selected.delete(key);
-        updateSelection();
-      });
-      number.append(checkbox);
-    }
+    number.className = "segment-id";
     number.append(issue.segment);
     const filename = document.createElement("small");
     filename.className = "segment-file";
@@ -264,35 +225,7 @@ function reviewClient(presentation: ReviewPresentation, writeXlsx: typeof writeR
       level.textContent = severityLabel[findings[0]!.severity] || findings[0]!.severity;
       comments.append(list, level);
     }
-    const verdict = cell(row, aiqa ? aiStatus(aiqa) : "未审校");
-    verdict.className = aiqa ? "qa-verdict" : "muted";
-    if (aiqa) {
-      verdict.dataset.status = aiStatusKey(aiqa);
-      const types = aiTypes(aiqa);
-      if (types.length) {
-        const detail = document.createElement("small");
-        detail.textContent = types.join("、");
-        verdict.append(detail);
-      }
-    }
-    const aiComments = cell(row, "");
-    const note = aiComment(aiqa);
-    if (aiqa?.evidence && (note !== aiqa.evidence || note.length > 30)) {
-      const preview = document.createElement("p");
-      preview.className = "ai-comment-summary";
-      preview.textContent = note;
-      const details = document.createElement("details");
-      details.className = "ai-comment-evidence";
-      const summary = document.createElement("summary");
-      summary.textContent = "查看完整依据";
-      const evidence = document.createElement("p");
-      evidence.textContent = aiqa.evidence;
-      details.append(summary, evidence);
-      aiComments.append(preview, details);
-    } else {
-      aiComments.textContent = note || "—";
-    }
-    if (form) aiComments.append(askAgent(issue, aiqa ? [...findings, aiqa] : findings));
+    if (form) comments.append(askAgent(issue, findings));
     return row;
   }
 
@@ -331,25 +264,24 @@ function reviewClient(presentation: ReviewPresentation, writeXlsx: typeof writeR
         previous.disabled = page === 0;
         next.disabled = page === pages - 1;
       }
-      previous.addEventListener("click", () => { page -= 1; renderPage(); updateSelection(); });
-      next.addEventListener("click", () => { page += 1; renderPage(); updateSelection(); });
+      previous.addEventListener("click", () => { page -= 1; renderPage(); });
+      next.addEventListener("click", () => { page += 1; renderPage(); });
       renderPage();
       section.append(heading, content);
       ruleSections.append(section);
     }
     get("no-results").hidden = sections.size > 0;
-    updateSelection();
   }
 
   function filter(): void {
     const query = search.value.trim().toLocaleLowerCase();
-    const rows = [...report.rows, ...aiqaRows.values()];
+    const rows = [...report.rows];
     const matches = rows.filter((row) =>
       (!file.value || row.file === file.value) &&
       (!category.value || ruleLabel(row) === category.value) &&
       (!severity.value || row.severity === severity.value) &&
       (!query || [row.file, row.segment, row.source, row.target, row.category, row.rule, row.message, row.evidence,
-        ruleLabel(row), ...(row.category === "AIQA" ? [aiStatus(row), aiComment(row), ...aiTypes(row)] : [])]
+        ruleLabel(row)]
         .some((value) => value.toLocaleLowerCase().includes(query))),
     );
     const byLocation = (left: Segment, right: Segment) =>
@@ -359,7 +291,7 @@ function reviewClient(presentation: ReviewPresentation, writeXlsx: typeof writeR
       return (order.value === "desc" ? -1 : 1) * byLocation(left, right);
     });
 
-    const view = collectSections(matches, rows);
+    const view = collectSections(matches);
     const { sections, shown } = view;
 
     if (allSegments?.checked && !category.value && !severity.value) {
@@ -378,19 +310,13 @@ function reviewClient(presentation: ReviewPresentation, writeXlsx: typeof writeR
     report = data;
     const failures = data.files.filter((entry) => entry.incomplete).length;
     const segments = data.files.reduce((total, entry) => total + entry.segments, 0);
-    const aiqa = data.aiqa;
-    const incomplete = failures > 0 || Boolean(aiqa && aiqa.pending + aiqa.unavailable > 0);
-    const fixedIssues = data.rows.filter((row) => row.category !== "AIQA").length;
+    const incomplete = failures > 0;
+    const fixedIssues = data.rows.length;
     status.textContent = (incomplete ? "检查未完整完成" : "检查完成") + " · " + data.files.length + " 个文件 · " +
       segments + " 段 · " + fixedIssues + " 条普通 QA 问题" + (failures ? " · " + failures + " 个文件未完整检查" : "");
-    if (aiqa) {
-      status.append(document.createElement("br"), `AIQA 已判定 ${aiqa.completedSegments} / ${aiqa.totalSegments} 段 · ` +
-        `建议通过 ${aiqa.autoPass} · 人工审核 ${aiqa.humanReview} · 无法判定 ${aiqa.unavailable} · 未完成 ${aiqa.pending}`);
-    }
     if (data.configuration) {
-      const { checks, aiqa: enabled } = data.configuration;
-      status.append(document.createElement("br"), (checks.length ? "已选基础检查：" + checks.join("、") : "基础检查未启用") +
-        (enabled ? "" : " · AIQA 未启用"));
+      const { checks } = data.configuration;
+      status.append(document.createElement("br"), checks.length ? "已选基础检查：" + checks.join("、") : "基础检查未启用");
     }
     const fileList = get("files");
     fileList.replaceChildren();
@@ -421,31 +347,13 @@ function reviewClient(presentation: ReviewPresentation, writeXlsx: typeof writeR
       button.disabled = true;
       error.textContent = "";
       try {
-        const chosen = get<HTMLSelectElement>("export-scope").value === "all" ? [...report.rows, ...aiqaRows.values()] : filtered;
+        const chosen = get<HTMLSelectElement>("export-scope").value === "all" ? [...report.rows] : filtered;
         let blob: Blob;
         if (form) {
-          const totalSegments = report.segments?.length ?? report.files.reduce((sum, item) => sum + item.segments, 0);
-          let autoPass = 0;
-          let humanReview = 0;
-          let unavailable = 0;
-          for (const row of aiqaRows.values()) {
-            if (row.rule === "AIQA_UNAVAILABLE") unavailable += 1;
-            else if (row.message === "AUTO_PASS") autoPass += 1;
-            else humanReview += 1;
-          }
-          const aiqaSummary = aiqaRows.size > 0 ? {
-            totalSegments,
-            completedSegments: autoPass + humanReview,
-            autoPass,
-            humanReview,
-            unavailable,
-            pending: Math.max(0, totalSegments - aiqaRows.size),
-          } : undefined;
           const exportPayload: ReviewReport = {
             rows: chosen,
             files: report.files,
-            configuration: { checks: lastChecks, aiqa: aiqaRows.size > 0 },
-            ...(aiqaSummary ? { aiqa: aiqaSummary } : {}),
+            configuration: { checks: lastChecks },
           };
           const response = await requestLocal("/export/" + format, {
             method: "POST",
@@ -508,11 +416,7 @@ function reviewClient(presentation: ReviewPresentation, writeXlsx: typeof writeR
     lastChecks = [...checkedLabels, ...customRules.map((rule) => rule.name).filter(Boolean)];
     body.append("options", JSON.stringify({ rules, identicalWhitelist, customRules }));
     run.disabled = true;
-    lastScan = undefined;
-    selected.clear();
-    aiqaRows.clear();
     if (allSegments) allSegments.checked = false;
-    if (aiqaRun) get("aiqa-status").textContent = "";
     error.textContent = "";
     status.textContent = "正在检查文件…";
     results.hidden = true;
@@ -520,7 +424,6 @@ function reviewClient(presentation: ReviewPresentation, writeXlsx: typeof writeR
       const response = await requestLocal("/check", { method: "POST", body });
       const data = await response.json() as ReviewReport & { error?: string };
       if (!response.ok) throw new Error(data.error || "检查失败。");
-      lastScan = body;
       show(data);
     } catch (cause) {
       status.textContent = "检查失败";
@@ -541,7 +444,7 @@ function excelScript(): string {
   return excelBrowserScript;
 }
 
-export function renderReviewPage(report?: ReviewReport, nonce = "", aiqaEnabled = false, tool?: ReviewToolInfo): string {
+export function renderReviewPage(report?: ReviewReport, nonce = "", tool?: ReviewToolInfo): string {
   const offline = report !== undefined;
   const resolvedTool = report?.tool ?? tool;
   const toolLabel = formatReviewTool(resolvedTool);
@@ -573,7 +476,7 @@ export function renderReviewPage(report?: ReviewReport, nonce = "", aiqaEnabled 
     <label class="field">导出范围<select id="export-scope"><option value="filtered">当前筛选</option><option value="all">全部结果</option></select></label>
     <button type="button" data-export="xlsx">导出 Excel</button>${offline ? "" :
     '<button type="button" data-export="csv">CSV</button><button type="button" data-export="html">HTML</button>'}</div>`;
-  const aiqa = offline ? "" : `<div class="aiqa">
+  const scopeOptions = offline ? "" : `<div class="qa-options">
     <label class="checkbox"><input type="checkbox" id="all-segments">查看全部段落</label>
   </div>`;
   const data = reportPayload ? `<script type="application/json" id="report-data">${JSON.stringify(reportPayload).replaceAll("<", "\\u003c")}</script>` : "";
@@ -587,7 +490,7 @@ export function renderReviewPage(report?: ReviewReport, nonce = "", aiqaEnabled 
     <section class="panel" aria-labelledby="results-title"><h2 id="results-title">检查结果</h2>
       <p class="muted" id="status" role="status">${offline ? "" : "选择文件和检查项，然后运行检查。"}</p>
       <p id="error" role="alert"></p><ul id="files" hidden></ul>
-      <div id="results" hidden>${aiqa}<div class="filters">
+      <div id="results" hidden>${scopeOptions}<div class="filters">
         <label class="field search">搜索<input type="search" id="search" placeholder="原文、译文、段号或规则"></label>
         <label class="field">文件<select id="file-filter"><option value="">全部文件</option></select></label>
         <div class="field"><label for="category">规则类别</label><select id="category"><option value="">全部规则</option></select></div>
@@ -598,7 +501,7 @@ export function renderReviewPage(report?: ReviewReport, nonce = "", aiqaEnabled 
       <template id="rule-table">
         <div class="table" tabindex="0" role="region"><table>
           <thead><tr><th scope="col">句段编号</th><th scope="col">原文</th><th scope="col">译文</th>
-            <th scope="col">评论</th><th scope="col">AI QA 结果</th><th scope="col">AI 评论</th></tr></thead>
+            <th scope="col">检查说明</th></tr></thead>
           <tbody></tbody></table></div>
         <div class="pager"><span aria-live="polite"></span><div><button type="button" data-previous>上一页</button> <button type="button" data-next>下一页</button></div></div>
       </template>
