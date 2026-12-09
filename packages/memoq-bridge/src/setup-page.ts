@@ -109,7 +109,7 @@ function renderSetupHtml(
   const payloadJson = serializeJsonForScript({ token, initialStatus });
   const generatorMeta = toolLabel ? `\n  <meta name="generator" content="${escapeHtml(toolLabel)}" />` : "";
   const toolBadge = toolLabel
-    ? `<span id="setup-tool-version" style="margin-left:8px;font-family:ui-monospace,Consolas,monospace;font-size:12px;">工具版本：${escapeHtml(toolLabel)}</span>`
+    ? `<span id="setup-tool-version" class="pill mono" title="${escapeHtml(toolLabel)}">工具版本：${escapeHtml(toolLabel)}</span>`
     : "";
   return `<!DOCTYPE html>
 <html lang="zh-CN">
@@ -124,7 +124,10 @@ function renderSetupHtml(
     }
     body { margin: 0; font-family: "Segoe UI", system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; }
     main { max-width: 820px; margin: 24px auto; padding: 0 16px 40px; }
-    h1 { font-size: 22px; margin: 0 0 6px; }
+    .header-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 6px; }
+    h1 { font-size: 22px; margin: 0; }
+    .pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; border: 1px solid var(--border); background: var(--card); color: var(--muted); white-space: nowrap; }
+    .mono { font-family: ui-monospace, Consolas, monospace; }
     .sub { color: var(--muted); margin: 0 0 20px; font-size: 14px; }
     .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 18px 20px; margin-bottom: 16px; }
     .card h2 { font-size: 16px; margin: 0 0 12px; }
@@ -149,8 +152,10 @@ function renderSetupHtml(
 </head>
 <body>
   <main>
-    <h1>LangLink memoQ 连接器 — 安装与诊断向导</h1>
-    <p class="sub">透明安装 · 零脚本黑框 · 仅在您点击按钮并确认系统 UAC 后写入下面列出的两个位置。${toolBadge}</p>
+    <div class="header-row">
+      <h1>LangLink memoQ 连接器 — 安装与诊断向导</h1>${toolBadge}
+    </div>
+    <p class="sub">透明安装 · 零脚本黑框 · 仅在您点击按钮并确认系统 UAC 后写入下面列出的两个位置。</p>
 
     <section class="card">
       <h2>1. 当前本机状态</h2>

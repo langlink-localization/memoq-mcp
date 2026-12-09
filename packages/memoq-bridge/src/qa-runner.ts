@@ -63,7 +63,7 @@ const RULE_META: Record<string, { category: MemoqQaRuleCategory; label: string; 
   TERM_MISSING: { category: "content", label: "漏用术语表译名", description: "源文命中已批准术语，但译文未使用对应术语译法" },
   TERMINOLOGY_INCONSISTENT: { category: "content", label: "术语译法前后不一致", description: "同一术语在全文档中的译名不统一" },
   SOURCE_TARGET_INCONSISTENT: { category: "content", label: "同原文不同译文", description: "相同源文在文档中存在多个不一致的译文" },
-  LEXICAL_INCONSISTENT: { category: "content", label: "词汇译法前后不一致", description: "同一源文高频实词或实体在全文档中的译法不统一" },
+  LEXICAL_INCONSISTENT: { category: "content", label: "词汇译法不一致", description: "同一源文高频实词或实体在全文档中的译法不统一" },
   SOURCE_LEFTOVER: { category: "content", label: "残留源语言片段", description: "译文中混入未翻译的源语言连续词段或字符" },
   PUNCT_DUP: { category: "content", label: "标点重复", description: "译文中出现连续重复的标点符号" },
   TRAILING_COLON: { category: "content", label: "句末冒号不一致", description: "源文与译文末尾冒号有无不一致" },
