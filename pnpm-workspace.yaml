@@ -6,7 +6,10 @@ allowBuilds:
   esbuild: true
 
 overrides:
-  'cross-spawn@>=7.0.0 <7.1.0': 7.1.0
+  'cross-spawn@>=7.0.0 <7.1.2': 7.1.2
+  'unzipper@<=0.12.3': 0.12.5
+  'glob@<=14.0.5': 14.0.6
+  'minimatch@>=11.0.0 <11.0.10': 11.0.10
   'body-parser@>=2.0.0 <2.4.0': 2.4.0
   'zod@>=4.0.0 <4.6.6': 4.6.6
   'uuid@>=8.0.0 <11.1.1': 11.1.1
