@@ -27,7 +27,10 @@ export function renderReviewWorkbenchHtml(options: RenderReviewWorkbenchOptions)
     reviewToken: options.reviewToken,
     initialDocumentName: options.initialDocumentName ?? "",
     tool: toolInfo ?? null,
-  }).replace(/</gu, "\\u003c");
+  }).replace(/[<>&\u2028\u2029]/gu, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`);
+  const ruleLabelsJson = JSON.stringify(
+    Object.fromEntries(MEMOQ_QA_RULE_CATALOG.map((rule) => [rule.ruleId, rule.label])),
+  ).replace(/[<>&\u2028\u2029]/gu, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`);
 
   return `<!DOCTYPE html>
 <html lang="zh-CN">
@@ -612,6 +615,9 @@ export function renderReviewWorkbenchHtml(options: RenderReviewWorkbenchOptions)
     .qa-filters .qa-search-field { flex-basis: 185px; }
     .qa-exports { margin-bottom: 14px; }
     .qa-exports .qa-field { flex: 0 1 150px; }
+    .qa-rule-exec-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 6px 10px; margin-top: 8px; font-size: 12px; }
+    .qa-rule-exec-item { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; color: var(--muted); }
+    .qa-rule-exec-item strong { color: var(--text); }
     .rule-section { border: 1px solid var(--border); border-radius: 8px; margin-bottom: 10px; background: var(--panel); }
     .rule-section > summary {
       background: var(--grid-head);
@@ -928,6 +934,7 @@ export function renderReviewWorkbenchHtml(options: RenderReviewWorkbenchOptions)
 
   <script nonce="${options.nonce}">
     const BOOT = ${bootJson};
+    const RULE_LABELS = ${ruleLabelsJson};
     if (window.location.search) {
       try {
         history.replaceState(null, "", window.location.pathname);
@@ -943,6 +950,7 @@ export function renderReviewWorkbenchHtml(options: RenderReviewWorkbenchOptions)
       qa: null,
       qaRows: [],
       qaMetaByKey: new Map(),
+      qaZeroHitLabels: new Set(),
       qaCollapsed: new Set(),
       qaFilteredRows: [],
       qaLastPayload: null,
@@ -1656,9 +1664,20 @@ export function renderReviewWorkbenchHtml(options: RenderReviewWorkbenchOptions)
       renderInspector();
     }
 
+    function qaRuleLabelById(ruleId) {
+      if (!ruleId) return "";
+      if (RULE_LABELS[ruleId]) return RULE_LABELS[ruleId];
+      const catalog = (state.data && state.data.qaRuleCatalog) || [];
+      const found = catalog.find((item) => item.ruleId === ruleId);
+      return (found && found.label) || ruleId;
+    }
+
     function qaRuleDisplayLabel(row) {
-      const meta = state.qaMetaByKey.get(row.segmentKey);
       if (row.category === "自定义") return row.rule;
+      const pairMeta = state.qaMetaByKey.get(row.segmentKey + "::" + row.rule);
+      if (pairMeta && pairMeta.ruleLabel) return pairMeta.ruleLabel;
+      if (RULE_LABELS[row.rule]) return RULE_LABELS[row.rule];
+      const meta = state.qaMetaByKey.get(row.segmentKey);
       return (meta && meta.ruleLabel) || row.rule;
     }
 
@@ -1705,6 +1724,54 @@ export function renderReviewWorkbenchHtml(options: RenderReviewWorkbenchOptions)
       selectEl.options.length = 1;
       for (const val of Array.from(new Set(values)).filter(Boolean).sort(QA_COLLATOR.compare)) {
         selectEl.add(new Option(val, val));
+      }
+      if (prev && Array.from(selectEl.options).some((opt) => opt.value === prev)) {
+        selectEl.value = prev;
+      }
+    }
+
+    function fillQaCategoryFilterOptions() {
+      const selectEl = document.getElementById("qaCategoryFilter");
+      if (!selectEl) return;
+      const prev = selectEl.value;
+      const hitCounts = new Map();
+      for (const row of state.qaRows) {
+        const label = qaRuleDisplayLabel(row);
+        if (!label) continue;
+        hitCounts.set(label, (hitCounts.get(label) || 0) + 1);
+      }
+
+      const zeroHitSet = new Set();
+      const rules = (state.qa && Array.isArray(state.qa.rules)) ? state.qa.rules : [];
+      for (const rule of rules) {
+        if (rule.status !== "executed") continue;
+        const label = qaRuleLabelById(rule.ruleId);
+        if (label && !hitCounts.has(label)) {
+          zeroHitSet.add(label);
+        }
+      }
+      state.qaZeroHitLabels = zeroHitSet;
+
+      const hitLabels = Array.from(hitCounts.keys()).sort(QA_COLLATOR.compare);
+      const zeroHitLabels = Array.from(zeroHitSet).sort(QA_COLLATOR.compare);
+
+      selectEl.replaceChildren();
+      selectEl.append(new Option("全部规则", ""));
+      if (hitLabels.length > 0) {
+        const hitGroup = document.createElement("optgroup");
+        hitGroup.label = "已命中规则（" + hitLabels.length + " 项）";
+        for (const label of hitLabels) {
+          hitGroup.append(new Option(label + " (" + hitCounts.get(label) + ")", label));
+        }
+        selectEl.append(hitGroup);
+      }
+      if (zeroHitLabels.length > 0) {
+        const zeroGroup = document.createElement("optgroup");
+        zeroGroup.label = "已检查 · 无问题（" + zeroHitLabels.length + " 项）";
+        for (const label of zeroHitLabels) {
+          zeroGroup.append(new Option(label + " (0)", label));
+        }
+        selectEl.append(zeroGroup);
       }
       if (prev && Array.from(selectEl.options).some((opt) => opt.value === prev)) {
         selectEl.value = prev;
@@ -2007,6 +2074,11 @@ export function renderReviewWorkbenchHtml(options: RenderReviewWorkbenchOptions)
         container.append(det);
       }
 
+      if (sections.size === 0) {
+        noResEl.textContent = (catFilter && state.qaZeroHitLabels.has(catFilter))
+          ? ("「" + catFilter + "」已执行检查，本次未发现问题。")
+          : "当前筛选没有匹配记录。";
+      }
       noResEl.classList.toggle("hidden", sections.size > 0);
     }
 
@@ -2054,17 +2126,32 @@ export function renderReviewWorkbenchHtml(options: RenderReviewWorkbenchOptions)
         '<span class="pill">' + esc(glossaryInfo) + "</span>";
       metricsEl.classList.remove("hidden");
 
+      const hitCountsByRuleId = new Map();
+      for (const row of state.qaRows) {
+        if (row.rule) {
+          hitCountsByRuleId.set(row.rule, (hitCountsByRuleId.get(row.rule) || 0) + 1);
+        }
+      }
       ruleExecEl.innerHTML = '<details class="qa-details" style="margin-bottom:8px;"><summary>规则执行明细（共 ' + r.rules.length + ' 条）</summary>' +
-        '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:4px 10px;margin-top:6px;font-size:11px;">' +
-        r.rules.map((rule) => "<div><strong>" + esc(rule.ruleId) + "</strong>: " + esc(rule.status) + " (" + rule.checkedSegments + ")" + (rule.reason ? " - " + esc(rule.reason) : "") + "</div>").join("") +
+        '<div class="qa-rule-exec-grid">' +
+        r.rules.map((rule) => {
+          const label = qaRuleLabelById(rule.ruleId);
+          const hits = hitCountsByRuleId.get(rule.ruleId) || 0;
+          const isExecuted = rule.status === "executed";
+          const badgeCls = !isExecuted ? "warn" : (hits > 0 ? "err" : "ok");
+          const badgeText = !isExecuted ? "已跳过" : (hits > 0 ? ("命中 " + hits + " 条") : "无问题");
+          const reasonText = rule.reason ? (" · " + esc(rule.reason)) : "";
+          return '<div class="qa-rule-exec-item" title="' + esc(rule.ruleId) + '">' +
+            "<strong>" + esc(label) + "</strong> · 已检查 " + rule.checkedSegments + " 段 · " +
+            '<span class="pill ' + badgeCls + '">' + esc(badgeText) + "</span>" +
+            reasonText +
+            "</div>";
+        }).join("") +
         "</div></details>";
 
       resultsBodyEl.classList.remove("hidden");
       fillQaSelectOptions(document.getElementById("qaFileFilter"), state.qaRows.map((x) => x.file));
-      fillQaSelectOptions(
-        document.getElementById("qaCategoryFilter"),
-        state.qaRows.map((x) => qaRuleDisplayLabel(x))
-      );
+      fillQaCategoryFilterOptions();
       renderQaSections();
     }
 

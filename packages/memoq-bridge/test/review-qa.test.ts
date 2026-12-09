@@ -4,13 +4,15 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import vm from "node:vm";
 import { unzipSync } from "fflate";
 import { CONTRACT_VERSION, CONTROL_ROUTES, ROUTES } from "../src/contract.ts";
 import { readDaemonRecord, startBridgeRuntime } from "../src/daemon.ts";
 import { createMtGateway } from "../src/mt-gateway.ts";
 import type { EditResult } from "../src/desktop-edits.ts";
 import { createPreviewClient } from "../src/preview-client.ts";
-import { runMemoqQa } from "../src/qa-runner.ts";
+import { MEMOQ_QA_RULE_CATALOG, runMemoqQa } from "../src/qa-runner.ts";
+import { renderReviewWorkbenchHtml } from "../src/review-page.ts";
 import { DEFAULT_MAX_STAGED, createStagingStore, summarizeMissedRequests, type StageTranslationInput } from "../src/staging-store.ts";
 
 test("runMemoqQa highlights changed code digits at raw UTF-16 offsets", (t) => {
@@ -1659,6 +1661,47 @@ test("memoQ Review Workbench, QA APIs, and exported HTML/CSV/XLSX embed explicit
       .join("\n");
     assert.match(xlsxXml, /@langlink\/memoq-mcp@0\.2\.5/u);
     assert.match(xlsxXml, /工具版本/u);
+  } finally {
+    await gateway.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("QA UI groups 0-hit rules in #qaCategoryFilter, localizes rule execution details, unifies LEXICAL_INCONSISTENT label, and supports dark mode on unauthorized HTML", async () => {
+  const lexical = MEMOQ_QA_RULE_CATALOG.find((rule) => rule.ruleId === "LEXICAL_INCONSISTENT");
+  assert.equal(lexical?.label, "词汇译法不一致");
+
+  const html = renderReviewWorkbenchHtml({
+    nonce: "test-nonce",
+    reviewToken: "test-token",
+    tool: { name: "@langlink/memoq-mcp", version: "0.4.2" },
+  });
+  assert.match(html, /const RULE_LABELS = /u);
+  assert.match(html, /已命中规则（/u);
+  assert.match(html, /已检查 · 无问题（/u);
+  assert.match(html, /」已执行检查，本次未发现问题。/u);
+  assert.match(html, /qa-rule-exec-grid/u);
+  assert.match(html, /已跳过/u);
+  assert.match(html, /无问题/u);
+  const scriptMatch = html.match(/<script nonce="test-nonce">([\s\S]*?)<\/script>/u);
+  assert.ok(scriptMatch, "expected inline workbench script");
+  assert.doesNotThrow(() => new vm.Script(scriptMatch[1]!), "inline workbench script must parse cleanly");
+
+  // Unauthorized /review page supports prefers-color-scheme: dark
+  const dir = mkdtempSync(join(tmpdir(), "memoq-unauth-dark-"));
+  const stagingStore = createStagingStore({ statePath: join(dir, "state.json") });
+  const gateway = await createMtGateway({
+    host: "127.0.0.1",
+    port: 0,
+    stagingStore,
+    reviewToken: "secret-review-token",
+  });
+  try {
+    const res = await fetch(`${gateway.baseUrl}/review`);
+    assert.equal(res.status, 401);
+    const unauthHtml = await res.text();
+    assert.match(unauthHtml, /color-scheme:\s*light dark/u);
+    assert.match(unauthHtml, /@media\s*\(prefers-color-scheme:\s*dark\)/u);
   } finally {
     await gateway.close();
     rmSync(dir, { recursive: true, force: true });

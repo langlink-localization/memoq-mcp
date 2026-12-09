@@ -189,11 +189,35 @@ function renderReviewUnauthorizedHtml(): string {
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>LangLink memoQ 工作台需要授权链接</title>
   <style>
-    body { margin: 0; padding: 36px 20px; font: 14px/1.6 "Segoe UI", "Microsoft YaHei UI", sans-serif; background: #f8fafc; color: #0f172a; }
-    .card { max-width: 560px; margin: 40px auto; background: #ffffff; border: 1px solid #cbd5e1; border-radius: 10px; padding: 24px; box-shadow: 0 4px 16px rgba(15, 23, 42, 0.06); }
+    :root {
+      color-scheme: light dark;
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --text: #0f172a;
+      --body: #334155;
+      --muted: #64748b;
+      --border: #cbd5e1;
+      --code-bg: #f1f5f9;
+      --shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0f172a;
+        --card: #1e293b;
+        --text: #f1f5f9;
+        --body: #cbd5e1;
+        --muted: #94a3b8;
+        --border: #334155;
+        --code-bg: #0f172a;
+        --shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+      }
+    }
+    body { margin: 0; padding: 36px 20px; font: 14px/1.6 "Segoe UI", "Microsoft YaHei UI", sans-serif; background: var(--bg); color: var(--text); }
+    .card { max-width: 560px; margin: 40px auto; background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 24px; box-shadow: var(--shadow); }
     h1 { margin: 0 0 10px; font-size: 18px; }
-    p { margin: 8px 0; color: #334155; }
-    code { background: #f1f5f9; padding: 2px 6px; border-radius: 4px; font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+    p { margin: 8px 0; color: var(--body); }
+    .hint { color: var(--muted); font-size: 12px; }
+    code { background: var(--code-bg); padding: 2px 6px; border-radius: 4px; font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
   </style>
 </head>
 <body>
@@ -201,7 +225,7 @@ function renderReviewUnauthorizedHtml(): string {
     <h1>需要有效的 memoQ 审校工作台授权链接</h1>
     <p>出于本地安全隔离要求，打开审校工作台需要先通过 <code>memoq_status</code> 获取的持久化令牌链接（<code>/review?token=...</code>）。</p>
     <p>在同一浏览器中通过有效链接打开一次后，浏览器会自动保留受限 Cookie 授权；此后刷新页面、使用书签或重启后台服务后再次打开均可继续使用。</p>
-    <p style="color:#64748b;font-size:12px;">Unauthorized: present a valid persisted review token link via <code>memoq_status</code>.</p>
+    <p class="hint">Unauthorized: present a valid persisted review token link via <code>memoq_status</code>.</p>
   </main>
 </body>
 </html>`;

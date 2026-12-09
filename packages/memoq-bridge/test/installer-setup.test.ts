@@ -254,7 +254,7 @@ test("probeGatewayPort distinguishes free, bridge, and memoQ AI Hub; setup-page 
     const setupHtml = await htmlRes.text();
     assert.match(setupHtml, /LangLink memoQ 连接器/u);
     assert.match(setupHtml, /<meta name="generator" content="@langlink\/memoq-mcp@0\.2\.5" \/>/u);
-    assert.match(setupHtml, /工具版本：@langlink\/memoq-mcp@0\.2\.5/u);
+    assert.match(setupHtml, /<div class="header-row">[\s\S]*?<span id="setup-tool-version" class="pill mono"[^>]*>工具版本：@langlink\/memoq-mcp@0\.2\.5<\/span>/u);
     assert.match(setupHtml, /Resource Console/u);
     assert.match(setupHtml, /Create new/u);
     assert.match(setupHtml, /Project home/u);
