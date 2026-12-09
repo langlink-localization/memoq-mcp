@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "slug": "memoq-mcp",
+  "summary": "Connect your AI assistant to the document open in memoQ Desktop on Windows to polish translations, fix QA issues, and write edits back.",
+  "highlights": [
+    "Reads segments directly from the active memoQ Desktop (10/11/12) document.",
+    "Supports batch polishing, terminology alignment, and QA fix suggestions.",
+    "Writes edits back to memoQ or approves pretranslations via the upgraded local review workspace (grouped QA filters with 0-hit passed rules, Chinese rule execution status, and unified dark/badge UI)."
+  ],
+  "useCases": [
+    "Call memoq_status to confirm the connection to memoQ Desktop and report connector.mcpVersion.",
+    "Read my open memoQ document and check whether proper nouns and terms are consistent.",
+    "Polish segments 10-30 to a more formal tone and write the approved edits back to memoQ.",
+    "Check QA warnings in the active memoQ document and suggest a fix for each segment."
+  ],
+  "prerequisites": "Windows + Node.js >= 22 + memoQ Desktop (10, 11, or 12). Reading, QA, and direct edits work out of the box; ask the agent to run memoq_setup_plan / memoq_setup_apply if you need pretranslation write-back.",
+  "verifyHint": "In a new chat (with memoQ Desktop open), call `memoq_status` and check `connector.mcpVersion`.",
+  "i18n": {
+    "zh-CN": {
+      "summary": "连接 Windows 本机打开的 memoQ Desktop，让 AI 助手直接读取句段、润色译文、修复 QA 问题并写回文档。",
+      "highlights": [
+        "实时读取 memoQ Desktop（10/11/12）当前打开的文档与句段。",
+        "支持批量润色、专名与术语统一、QA 问题排查与修改建议。",
+        "支持直接写回 memoQ，或通过升级版本地审校工作台放行预翻译（分组展示命中与无问题规则、中文规则执行状态，并统一深色模式与版本标识）。"
+      ],
+      "useCases": [
+        "请调用 memoq_status 检查与 memoQ Desktop 的连接状态，并告诉我当前的 connector.mcpVersion。",
+        "读取我当前在 memoQ 里打开的文档，排查全篇专名和术语是否统一。",
+        "把第 10-30 句的口语化译文润色得更正式，确认后写回 memoQ。",
+        "检查当前 memoQ 文档的 QA 问题，并逐条给出修改建议。"
+      ],
+      "prerequisites": "Windows + Node.js >= 22 + memoQ Desktop（10/11/12）。读取、QA 与直接改写开箱即用；如需预翻译写回，可让助手调用 memoq_setup_plan / memoq_setup_apply 引导安装插件。",
+      "verifyHint": "保持 memoQ Desktop 打开，在新对话调用 `memoq_status` 核对 `connector.mcpVersion`。"
+    }
+  },
+  "contract": {
+    "ruleCount": 24,
+    "requiredTools": [
+      "memoq_status",
+      "memoq_list_documents",
+      "memoq_qa_document",
+      "memoq_stage_translations",
+      "memoq_setup_plan",
+      "memoq_setup_apply"
+    ]
+  }
+}
