@@ -92,6 +92,9 @@ cpSync(join(packageDir, "README.md"), join(outDir, "README.md"));
 cpSync(join(packageDir, "skills"), join(outDir, "skills"), { recursive: true });
 
 const source = JSON.parse(readFileSync(join(packageDir, "package.json"), "utf8"));
+const { contract: _portalContract, ...langlinkPortal } = JSON.parse(
+  readFileSync(join(packageDir, "portal-mcp.json"), "utf8"),
+);
 writeFileSync(
   join(outDir, "package.json"),
   JSON.stringify(
@@ -114,6 +117,7 @@ writeFileSync(
         htmlparser2: "^12.0.0",
         saxes: "^6.0.0",
       },
+      langlinkPortal,
     },
     null,
     2,
