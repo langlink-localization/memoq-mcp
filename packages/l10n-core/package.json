@@ -12,9 +12,9 @@
     "./tool": "./src/tool.ts"
   },
   "dependencies": {
-    "@langlink/l10n-qa-core": "^0.2.0",
+    "@langlink/l10n-qa-core": "^0.2.1",
     "exceljs": "^4.4.0",
-    "fflate": "^0.8.3",
+    "fflate": "^0.8.4",
     "zod": "^4.6.7"
   }
 }

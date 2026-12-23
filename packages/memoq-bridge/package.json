@@ -9,7 +9,7 @@
   },
   "dependencies": {
     "@langlink/l10n-core": "workspace:*",
-    "fflate": "^0.8.3",
+    "fflate": "^0.8.4",
     "zod": "^4.6.7"
   },
   "description": "Shared memoQ Desktop bridge: Preview bidirectional pipe client, MT staging/live gateway, daemon coordinator, and zero-panic DLL setup.",
