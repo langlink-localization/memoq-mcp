@@ -3,6 +3,10 @@ name: Publish memoQ MCP server
 on:
   workflow_dispatch:
 
+concurrency:
+  group: memoq-mcp-publish
+  cancel-in-progress: false
+
 permissions:
   contents: read
 
