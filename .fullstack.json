@@ -1,6 +1,6 @@
 {
   "repository": "memoq-mcp",
-  "profile": "unclassified",
+  "profile": "mcp-server",
   "adoption": "declared-legacy",
   "exceptions": [],
   "legacy_dependencies": {},
