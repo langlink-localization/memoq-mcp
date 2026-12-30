@@ -12,7 +12,7 @@
   },
   "dependencies": {
     "@langlink/memoq-bridge": "workspace:*",
-    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "zod": "^4.6.7"
   },
   "description": "LangLink memoQ connector over stdio MCP for Codex, Claude Code, WorkBuddy, ZCode, and Trae: live Preview read/jump, staged translations, confirmed feedback, and local setup wizard.",
