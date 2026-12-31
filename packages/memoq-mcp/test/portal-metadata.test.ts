@@ -98,7 +98,7 @@ test("portal-mcp.json satisfies langlinkPortal v1 schema and contains no interna
 test("portal-mcp.json contract matches MEMOQ_QA_RULE_CATALOG count and registered memoq_* tools", () => {
   const { raw, data } = loadPortalMetadata();
 
-  assert.equal(data.contract.ruleCount, 24);
+  assert.equal(data.contract.ruleCount, 26);
   assert.equal(
     data.contract.ruleCount,
     MEMOQ_QA_RULE_CATALOG.length,

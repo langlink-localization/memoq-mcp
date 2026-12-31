@@ -467,7 +467,7 @@ test("runMemoqQa and Review Workbench HTTP API run @langlink/l10n-core/qa with s
       qaRuleGroups: Array<{ id: string; rules: string[] }>;
     };
     assert.equal(stateJson.previewSegments.length, 2);
-    assert.equal(stateJson.qaCatalog.length, 24);
+    assert.equal(stateJson.qaCatalog.length, 26);
     assert.ok(
       stateJson.qaCatalog.some((r) => r.ruleId === "LEXICAL_INCONSISTENT" && r.code === "QA-024"),
       "qaCatalog should include LEXICAL_INCONSISTENT (QA-024)",

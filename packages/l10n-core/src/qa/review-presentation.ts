@@ -32,6 +32,8 @@ export function createReviewPresentation() {
     ["SENTENCE_END_PUNCT", "句末标点不一致"],
     ["FULLWIDTH_HALFWIDTH", "全角半角标点混用"],
     ["LENGTH_RATIO", "长度比例异常"],
+    ["SCRIPT_VARIANT_MIX", "简繁单字混用"],
+    ["LOCALE_TERM_VARIANT", "地区用词提示"],
   ]);
   const collator = new Intl.Collator(undefined, { numeric: true });
 
