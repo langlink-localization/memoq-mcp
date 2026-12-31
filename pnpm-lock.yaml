@@ -394,8 +394,8 @@ packages:
     peerDependencies:
       hono: ^4 || ^5.0.0-0
 
-  '@isaacs/nonrecursive-glob-match@1.1.0':
-    resolution: {integrity: sha512-GPm/Dbvk5RLmhRnxXIa7nTpK0xtl4E0wj0MslsuNiJ1FIROU+2+9lgUC/dgF7Ey4QCWhfEsgxilMRMCdHPfDfw==}
+  '@isaacs/nonrecursive-glob-match@1.1.14':
+    resolution: {integrity: sha512-eqjzNmPw1AyLqUOgS+CPLPCYk05vmZ1yXZeUg+Mv0Fg2YTCtPWVT87/Mf9Ybmhdvp4MSpUQofsme45w6pj+p9Q==}
 
   '@langlink/l10n-qa-core@0.8.2':
     resolution: {integrity: sha512-iGFlmKSUk2b6HYGiK0FRpITswzXycUh7m55xJLuND7B8xXs9UyWVOZNee7xOQ/7rd+cSVQN1Bu4BpjwloLOrZQ==}
@@ -1287,7 +1287,7 @@ snapshots:
     dependencies:
       hono: 4.13.27
 
-  '@isaacs/nonrecursive-glob-match@1.1.0': {}
+  '@isaacs/nonrecursive-glob-match@1.1.14': {}
 
   '@langlink/l10n-qa-core@0.8.2':
     dependencies:
@@ -1855,7 +1855,7 @@ snapshots:
 
   minimatch@11.0.10:
     dependencies:
-      '@isaacs/nonrecursive-glob-match': 1.1.0
+      '@isaacs/nonrecursive-glob-match': 1.1.14
       brace-expansion: 5.1.4
 
   minimatch@5.1.9:
