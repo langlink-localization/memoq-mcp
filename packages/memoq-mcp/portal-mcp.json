@@ -34,7 +34,7 @@
     }
   },
   "contract": {
-    "ruleCount": 24,
+    "ruleCount": 26,
     "requiredTools": [
       "memoq_status",
       "memoq_list_documents",

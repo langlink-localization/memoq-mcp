@@ -71,6 +71,8 @@ const RULE_META: Record<string, { category: MemoqQaRuleCategory; label: string; 
   WHITESPACE: { category: "style", label: "空格异常", description: "首尾多余空格、双空格或制表符不一致" },
   FULLWIDTH_HALFWIDTH: { category: "style", label: "全角半角标点混用", description: "中日韩或西文标点全半角形态与目标语言习惯不符" },
   LENGTH_RATIO: { category: "style", label: "长度比例异常（默认关闭）", description: "译文长度相对源文过长或过短" },
+  SCRIPT_VARIANT_MIX: { category: "style", label: "简繁单字混用", description: "简/繁体中文译文中混入对应异体单字（需目标语言）" },
+  LOCALE_TERM_VARIANT: { category: "style", label: "地区用词提示（默认关闭）", description: "港台地区常用词汇差异提示，需结合语境核对（需目标语言或用词包）" },
 };
 
 export const MEMOQ_QA_RULE_CATALOG: readonly MemoqQaRuleInfo[] = QA_RULE_CATALOG.map((rule) => {
@@ -111,7 +113,7 @@ export const MEMOQ_QA_RULE_GROUPS: ReadonlyArray<{
   {
     id: "style_locale",
     label: "语言与风格扩展",
-    rules: ["URL_CHANGED", "DATE_FORMAT", "DUPLICATE_WORD", "SOURCE_LEFTOVER", "TRAILING_COLON", "SENTENCE_END_PUNCT", "FULLWIDTH_HALFWIDTH", "LENGTH_RATIO"],
+    rules: ["URL_CHANGED", "DATE_FORMAT", "DUPLICATE_WORD", "SOURCE_LEFTOVER", "TRAILING_COLON", "SENTENCE_END_PUNCT", "FULLWIDTH_HALFWIDTH", "LENGTH_RATIO", "SCRIPT_VARIANT_MIX", "LOCALE_TERM_VARIANT"],
   },
 ];
 

@@ -7,7 +7,7 @@ import { REVIEW_GROUPS } from "../src/qa/review-data.ts";
 import { createReviewPresentation } from "../src/qa/review-presentation.ts";
 
 test("QA_RULE_CATALOG includes QA-024 LEXICAL_INCONSISTENT", () => {
-  assert.equal(QA_RULE_CATALOG.length, 24);
+  assert.equal(QA_RULE_CATALOG.length, 26);
   const lexical = QA_RULE_CATALOG.find((rule) => rule.ruleId === "LEXICAL_INCONSISTENT");
   assert.ok(lexical, "LEXICAL_INCONSISTENT must be registered in QA_RULE_CATALOG");
   assert.equal(lexical.code, "QA-024");
@@ -22,7 +22,8 @@ test("checkDocument runs LEXICAL_INCONSISTENT by default and forwards consistenc
   <file source-language="en-US" target-language="zh-CN"><body>
     <trans-unit id="1"><source>Open dashboard settings</source><target>打开仪表板设置</target></trans-unit>
     <trans-unit id="2"><source>Dashboard overview</source><target>仪表板概览</target></trans-unit>
-    <trans-unit id="3"><source>Refresh dashboard data</source><target>刷新面板数据</target></trans-unit>
+    <trans-unit id="3"><source>View dashboard metrics</source><target>查看仪表板指标</target></trans-unit>
+    <trans-unit id="4"><source>Refresh dashboard data</source><target>刷新面板数据</target></trans-unit>
   </body></file>
 </xliff>`;
   const document = parseXliff(lexicalXliff);
@@ -30,7 +31,7 @@ test("checkDocument runs LEXICAL_INCONSISTENT by default and forwards consistenc
   assert.ok(qa.rules.some((rule) => rule.ruleId === "LEXICAL_INCONSISTENT" && rule.status === "executed"));
   const lexicalIssues = qa.issues.filter((issue) => issue.ruleId === "LEXICAL_INCONSISTENT");
   assert.equal(lexicalIssues.length, 1);
-  assert.equal(lexicalIssues[0]?.segmentId, document.segments[2]?.id);
+  assert.equal(lexicalIssues[0]?.segmentId, document.segments[3]?.id);
   assert.equal(lexicalIssues[0]?.severity, "minor");
 
   const caseXliff = `<?xml version="1.0" encoding="UTF-8"?>
